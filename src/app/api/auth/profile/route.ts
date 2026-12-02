@@ -1,5 +1,9 @@
-import { NextRequest, NextResponse } from "next/server";
-import { adminDb, extractToken, verifyIdToken } from "@/lib/firebase-admin";
+import { NextRequest } from "next/server";
+import { z } from "zod";
+import { adminDb } from "@/lib/firebase-admin";
+import { apiError, apiOk } from "@/lib/api-errors";
+import { requireUser } from "@/lib/require-user";
+import { parseJson } from "@/lib/validate";
 
 const STARTER_PLAN_DURATION_MS = 365 * 24 * 60 * 60 * 1000;
 
@@ -13,23 +17,31 @@ function buildStarterPlan(now = Date.now()) {
 
 export async function POST(req: NextRequest) {
   try {
-    const token = extractToken(req.headers.get("authorization"));
-    if (!token) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const auth = await requireUser(req);
+    if (!auth.ok) return auth.response;
+    const parsed = await parseJson(
+      req,
+      z.object({ name: z.string().max(200).optional() }).strict()
+    );
+    if (!parsed.ok) return parsed.response;
 
-    const decoded = await verifyIdToken(token);
-    const body = await req.json().catch(() => ({}));
+    const { decoded, uid } = auth;
     const now = Date.now();
-    const userRef = adminDb.ref(`2027users/${decoded.uid}`);
+    const userRef = adminDb.ref(`2027users/${uid}`);
     const existingSnap = await userRef.child("profile").get();
+    const requestedName = parsed.data.name
+      ?.replace(/[\u0000-\u001F\u007F-\u009F]/g, "")
+      .trim()
+      .slice(0, 60);
+    const safeName = requestedName || decoded.name?.slice(0, 60) || "Student";
+    const verifiedEmail = decoded.email || "";
 
     if (!existingSnap.exists()) {
       await userRef.set({
         profile: {
-          uid: decoded.uid,
-          name: body.name || decoded.name || "Student",
-          email: body.email || decoded.email || "",
+          uid,
+          name: safeName,
+          email: verifiedEmail,
           branch: null,
           iconId: 0,
           colorId: 0,
@@ -43,7 +55,7 @@ export async function POST(req: NextRequest) {
         presence: { isOnline: false, lastSeenAt: now },
       });
 
-      return NextResponse.json({ created: true });
+      return apiOk({ created: true });
     }
 
     const planSnap = await userRef.child("plan").get();
@@ -52,12 +64,9 @@ export async function POST(req: NextRequest) {
     }
 
     await userRef.child("profile").update({ lastLogin: now });
-    return NextResponse.json({ created: false });
+    return apiOk({ created: false });
   } catch (err) {
     console.error("Create auth profile failed", err);
-    return NextResponse.json(
-      { error: "Could not create user profile" },
-      { status: 500 }
-    );
+    return apiError(500, "server_error", "Could not create user profile");
   }
 }
