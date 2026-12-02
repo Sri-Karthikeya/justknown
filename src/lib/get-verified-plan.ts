@@ -1,5 +1,7 @@
 import type { NextRequest } from "next/server";
-import { adminDb, extractToken, verifyIdToken } from "@/lib/firebase-admin";
+import { extractToken, verifyIdToken } from "@/lib/firebase-admin";
+import { getEntitlement } from "@/lib/entitlement";
+import type { PlanType } from "@/types";
 
 /** Resolve an optional bearer token to a uid; absent or invalid tokens are anonymous. */
 export async function getOptionalUid(req: NextRequest): Promise<string | null> {
@@ -18,24 +20,6 @@ export async function getOptionalUid(req: NextRequest): Promise<string | null> {
  * Returns the user's currently active plan from Firebase.
  * Access decisions must fail closed when the lookup is unavailable.
  */
-export async function getVerifiedPlan(uid: string | null): Promise<string> {
-  if (!uid) return "free";
-
-  try {
-    const planSnap = await adminDb.ref(`2027users/${uid}/plan`).get();
-    if (!planSnap.exists()) return "free";
-
-    const value = planSnap.val();
-    const expiresAt = typeof value?.expiresAt === "number"
-      ? value.expiresAt
-      : Number(value?.expiresAt);
-    const planType = typeof value?.type === "string" ? value.type : "free";
-
-    return Number.isFinite(expiresAt) && Date.now() < expiresAt
-      ? planType
-      : "free";
-  } catch (err) {
-    console.error("getVerifiedPlan failed, failing closed to 'free':", err);
-    return "free";
-  }
+export async function getVerifiedPlan(uid: string | null): Promise<PlanType> {
+  return (await getEntitlement(uid)).effectivePlan;
 }

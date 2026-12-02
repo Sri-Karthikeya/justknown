@@ -1,32 +1,32 @@
 export const dynamic = "force-dynamic";
 
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { and, eq, or, isNull } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { subjects, syllabusChapters } from "@/db/schema";
-import { verifyIdToken, extractToken, adminDb } from "@/lib/firebase-admin";
-import { getEffectivePlan } from "@/types";
+import { apiError, apiOk } from "@/lib/api-errors";
+import { requireUser } from "@/lib/require-user";
+import { getEntitlement } from "@/lib/entitlement";
+import { adminDb } from "@/lib/firebase-admin";
 
 export async function GET(req: NextRequest) {
   try {
-    const token = extractToken(req.headers.get("authorization"));
-    if (!token) return NextResponse.json({ error: "Login required" }, { status: 401 });
-    const { uid } = await verifyIdToken(token);
+    const auth = await requireUser(req);
+    if (!auth.ok) return auth.response;
+    const { uid } = auth;
 
     const { searchParams } = new URL(req.url);
     const branch = searchParams.get("branch");
 
-    const [planSnap, subjectRows] = await Promise.all([
-      adminDb.ref(`2027users/${uid}/plan`).get(),
+    const [entitlement, subjectRows] = await Promise.all([
+      getEntitlement(uid),
       db
         .select({ id: subjects.id })
         .from(subjects)
         .where(branch ? or(isNull(subjects.branchId), eq(subjects.branchId, branch)) : undefined),
     ]);
 
-    const plan = planSnap.exists() ? planSnap.val() : null;
-    const effectivePlan = plan ? getEffectivePlan(plan) : "free";
-    const canProficiency = effectivePlan === "plus" || effectivePlan === "pro";
+    const canProficiency = entitlement.effectivePlan === "plus" || entitlement.effectivePlan === "pro";
 
     const subjectIds = new Set(subjectRows.map((s) => s.id));
     const chapterRows = subjectIds.size
@@ -48,7 +48,7 @@ export async function GET(req: NextRequest) {
         }
       }
       const avgProficiency = attempted > 0 ? Math.round(accuracySum / attempted) : null;
-      return NextResponse.json({
+      return apiOk({
         mode: "proficiency",
         totalChapters,
         attemptedChapters: attempted,
@@ -60,13 +60,13 @@ export async function GET(req: NextRequest) {
     const marked = markedSnap.exists() ? markedSnap.val() : {};
     const markedCount = relevantChapters.filter((c) => marked[c.id]).length;
 
-    return NextResponse.json({
+    return apiOk({
       mode: "checklist",
       totalChapters,
       markedCount,
     });
   } catch (err) {
     console.error("/api/syllabus/summary:", err);
-    return NextResponse.json({ error: "Failed to load summary" }, { status: 500 });
+    return apiError(500, "server_error", "Failed to load summary");
   }
 }
