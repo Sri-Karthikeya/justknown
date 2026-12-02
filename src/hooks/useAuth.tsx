@@ -17,7 +17,7 @@ import {
 import { ref, get, set, update, onValue, off, onDisconnect, serverTimestamp } from "firebase/database";
 import { auth, db } from "@/lib/firebase";
 import type { FullUser, Branch } from "@/types";
-import { getEffectivePlan } from "@/types";
+import { getEffectivePlan, hasActivePlusPaymentGrant } from "@/types";
 import { subscribeToPlatformConfig } from "@/lib/platform-config";
 import type { PlatformConfig } from "@/types";
 
@@ -422,13 +422,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     userData?.trial,
     userData?.grants
   );
-  const hasActivePaymentGrant = Object.values(userData?.grants ?? {}).some((grant) => {
-    if (!grant || grant.plan !== "plus" || grant.revokedAt != null) return false;
-    const startsAt = Number(grant.startsAt ?? grant.startedAt ?? 0);
-    const expiresAt = grant.expiresAt === null ? null : Number(grant.expiresAt);
-    return Number.isFinite(startsAt) && startsAt <= Date.now() &&
-      (expiresAt === null || (Number.isFinite(expiresAt) && expiresAt > Date.now()));
-  });
+  const hasActivePaymentGrant = hasActivePlusPaymentGrant(userData?.grants);
 
   const effectivePlan = (() => {
     if (effectivePlanFromSources === "free") return "free";

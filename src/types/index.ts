@@ -70,7 +70,8 @@ export interface UserPaymentGrant {
   paymentId?: number;
   startsAt?: number;
   startedAt?: number;
-  expiresAt: number | null;
+  lifetime?: boolean;
+  expiresAt?: number | null;
   revokedAt?: number | null;
 }
 
@@ -352,6 +353,22 @@ export function isPlanActive(plan: UserPlan): boolean {
   return Date.now() < plan.expiresAt;
 }
 
+export function hasActivePlusPaymentGrant(
+  grants: Record<string, UserPaymentGrant> | null | undefined,
+  now = Date.now()
+): boolean {
+  return Object.values(grants ?? {}).some((grant) => {
+    if (!grant || grant.plan !== "plus" || grant.revokedAt != null) return false;
+    const startsAt = Number(grant.startsAt ?? grant.startedAt ?? 0);
+    const isLifetime = grant.lifetime === true || grant.expiresAt == null;
+    const expiresAt = typeof grant.expiresAt === "number" && Number.isFinite(grant.expiresAt)
+      ? grant.expiresAt
+      : null;
+    if (!Number.isFinite(startsAt) || startsAt > now) return false;
+    return isLifetime || (expiresAt !== null && expiresAt > now);
+  });
+}
+
 export function getEffectivePlan(
   plan: UserPlan | null | undefined,
   trial?: UserTrial | null,
@@ -367,12 +384,7 @@ export function getEffectivePlan(
     effectivePlan = PLAN_HIERARCHY.plus > PLAN_HIERARCHY[effectivePlan] ? "plus" : effectivePlan;
   }
 
-  for (const grant of Object.values(grants ?? {})) {
-    if (!grant || grant.plan !== "plus" || grant.revokedAt != null) continue;
-    const startsAt = Number(grant.startsAt ?? grant.startedAt ?? 0);
-    const expiresAt = grant.expiresAt === null ? null : Number(grant.expiresAt);
-    if (!Number.isFinite(startsAt) || startsAt > Date.now()) continue;
-    if (expiresAt !== null && (!Number.isFinite(expiresAt) || Date.now() >= expiresAt)) continue;
+  if (hasActivePlusPaymentGrant(grants)) {
     effectivePlan = PLAN_HIERARCHY.plus > PLAN_HIERARCHY[effectivePlan] ? "plus" : effectivePlan;
   }
 

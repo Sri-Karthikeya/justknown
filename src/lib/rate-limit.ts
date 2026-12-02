@@ -2,9 +2,12 @@ import { createHmac } from "node:crypto";
 import { lt, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { rateLimits } from "@/db/schema";
+import { getRateLimitWindow } from "@/lib/rate-limit-core";
+
+export { getRateLimitWindow } from "@/lib/rate-limit-core";
 
 export interface RateLimitOptions {
-  key: string;
+  key: string | (() => string);
   limit: number;
   windowSec: number;
   failClosed: boolean;
@@ -23,15 +26,13 @@ export async function rateLimit({
   windowSec,
   failClosed,
 }: RateLimitOptions): Promise<RateLimitResult> {
-  const nowSeconds = Math.floor(Date.now() / 1000);
-  const windowEpoch = Math.floor(nowSeconds / windowSec) * windowSec;
-  const retryAfterSec = Math.max(1, windowSec - (nowSeconds - windowEpoch));
-  const windowStart = new Date(windowEpoch * 1000);
+  const { windowStart, retryAfterSec } = getRateLimitWindow(Date.now(), windowSec);
 
   try {
+    const resolvedKey = typeof key === "function" ? key() : key;
     const [row] = await db
       .insert(rateLimits)
-      .values({ key, windowStart, count: 1 })
+      .values({ key: resolvedKey, windowStart, count: 1 })
       .onConflictDoUpdate({
         target: [rateLimits.key, rateLimits.windowStart],
         set: { count: sql`${rateLimits.count} + 1` },

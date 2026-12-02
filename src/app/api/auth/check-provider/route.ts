@@ -12,9 +12,8 @@ import { parseJson } from "@/lib/validate";
 // protection is enabled on the Firebase project.
 export async function POST(req: NextRequest) {
   try {
-    const ipHash = hmacHex(getClientIp(req));
     const limit = await rateLimit({
-      key: `cp:${ipHash}`,
+      key: () => `cp:${hmacHex(getClientIp(req))}`,
       limit: 10,
       windowSec: 60,
       failClosed: false,

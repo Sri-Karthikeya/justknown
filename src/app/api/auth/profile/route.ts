@@ -58,10 +58,12 @@ export async function POST(req: NextRequest) {
       return apiOk({ created: true });
     }
 
-    const planSnap = await userRef.child("plan").get();
-    if (planSnap.val()?.type === "free") {
-      await userRef.child("plan").set(buildStarterPlan(now));
-    }
+    await userRef.child("plan").transaction((currentPlan) => {
+      if (currentPlan == null || currentPlan.type === "free") {
+        return buildStarterPlan(now);
+      }
+      return;
+    });
 
     await userRef.child("profile").update({ lastLogin: now });
     return apiOk({ created: false });

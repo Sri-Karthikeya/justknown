@@ -15,6 +15,7 @@ import { PLAN_HIERARCHY, type PlanType } from "@/types";
 
 function rateLimitResponse(reason: "limit" | "unavailable" | undefined, retryAfterSec: number) {
   if (reason === "unavailable") {
+    console.error("Trial rate limit unavailable; verify TRIAL_HMAC_SECRET and database connectivity.");
     return apiError(503, "try_again", "Unable to start your trial right now.");
   }
   return apiError(429, "rate_limited", "Too many attempts. Try again later.", {
@@ -43,7 +44,6 @@ export async function POST(req: NextRequest) {
   if (!auth.ok) return auth.response;
 
   try {
-    const ipHash = hmacHex(getClientIp(req));
     const uidLimit = await rateLimit({
       key: `trial:uid:${auth.uid}`,
       limit: 5,
@@ -53,7 +53,7 @@ export async function POST(req: NextRequest) {
     if (!uidLimit.ok) return rateLimitResponse(uidLimit.reason, uidLimit.retryAfterSec);
 
     const ipLimit = await rateLimit({
-      key: `trial:ip:${ipHash}`,
+      key: () => `trial:ip:${hmacHex(getClientIp(req))}`,
       limit: 40,
       windowSec: 3600,
       failClosed: true,
@@ -85,6 +85,7 @@ export async function POST(req: NextRequest) {
     }
 
     const emailHash = hmacHex(normalizeEmail(user.email));
+    const ipHash = hmacHex(getClientIp(req));
     const hours = clampTrialHours(config.trial?.hours);
     const startedAt = new Date();
     const expiresAt = new Date(startedAt.getTime() + hours * 60 * 60 * 1000);
