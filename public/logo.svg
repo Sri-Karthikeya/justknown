@@ -1,0 +1,21 @@
+<svg viewBox="0 0 180 180" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="appleGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F2994A" />
+      <stop offset="100%" stop-color="#D9730D" />
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded square background for apple-icon -->
+  <rect width="180" height="180" rx="40" fill="url(#appleGradient)" />
+
+  <!-- Letter J -->
+  <path d="M68 63C68 59.6863 70.6863 57 74 57H78C81.3137 57 84 59.6863 84 63V102C84 108.627 78.6274 114 72 114C65.3726 114 60 108.627 60 102V99C60 96.7909 61.7909 95 64 95C66.2091 95 68 96.7909 68 99V102C68 104.209 69.7909 106 72 106C74.2091 106 76 104.209 76 102V63H68Z" fill="white" />
+
+  <!-- Letter K -->
+  <path d="M94 57C94 54.7909 95.7909 53 98 53C100.209 53 102 54.7909 102 57V81.3431L115.414 67.9289C116.195 67.1479 117.462 67.1479 118.243 67.9289L120.071 69.7574C120.852 70.5384 120.852 71.8052 120.071 72.5862L106.657 86L120.071 99.4142C120.852 100.195 120.852 101.462 120.071 102.243L118.243 104.071C117.462 104.852 116.195 104.852 115.414 104.071L102 90.6569V123C102 125.209 100.209 127 98 127C95.7909 127 94 125.209 94 123V57Z" fill="white" />
+
+  <!-- Decorative elements -->
+  <circle cx="90" cy="145" r="3" fill="white" opacity="0.3" />
+  <circle cx="105" cy="145" r="3" fill="white" opacity="0.3" />
+</svg>

@@ -1,0 +1,297 @@
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": "https://justknown.vercel.app/#website",
+      "url": "https://justknown.vercel.app",
+      "name": "JustKnown",
+      "description": "JustKnown — ECET 2027 Preparation Platform. Branch-specific mock tests, PYQs, daily challenges, and AI-powered doubt solving for AP polytechnic students.",
+      "publisher": {
+        "@id": "https://justknown.vercel.app/#organization"
+      },
+      "potentialAction": {
+        "@type": "SearchAction",
+        "target": {
+          "@type": "EntryPoint",
+          "urlTemplate": "https://justknown.vercel.app/search?q={search_term_string}"
+        },
+        "query-input": "required name=search_term_string"
+      },
+      "inLanguage": "en-IN"
+    },
+    {
+      "@type": "Organization",
+      "@id": "https://justknown.vercel.app/#organization",
+      "name": "JustKnown",
+      "url": "https://justknown.vercel.app",
+      "logo": "https://justknown.vercel.app/logo.svg",
+      "description": "Educational Technology Platform for ECET 2027 Preparation",
+      "sameAs": [
+        "https://www.instagram.com/justknown_2027",
+        "https://youtube.com/@justknown-2027"
+      ],
+      "contactPoint": {
+        "@type": "ContactPoint",
+        "contactType": "Customer Support",
+        "email": "justforknowingjk@gmail.com",
+        "url": "https://justknown.vercel.app/contact"
+      },
+      "address": {
+        "@type": "PostalAddress",
+        "addressCountry": "IN",
+        "addressRegion": "Andhra Pradesh"
+      }
+    },
+    {
+      "@type": "LocalBusiness",
+      "@id": "https://justknown.vercel.app/#localbusiness",
+      "name": "JustKnown",
+      "image": "https://justknown.vercel.app/logo.svg",
+      "description": "ECET 2027 Preparation Platform for AP Polytechnic Students",
+      "url": "https://justknown.vercel.app",
+      "priceRange": "₹0 - ₹999",
+      "areaServed": {
+        "@type": "State",
+        "name": "Andhra Pradesh",
+        "url": "https://en.wikipedia.org/wiki/Andhra_Pradesh"
+      },
+      "serviceType": "Online Education, Test Preparation"
+    },
+    {
+      "@type": "EducationalOrganization",
+      "@id": "https://justknown.vercel.app/#educational",
+      "name": "JustKnown",
+      "url": "https://justknown.vercel.app",
+      "description": "Comprehensive ECET 2027 preparation platform offering branch-specific tests, previous year questions, study materials, and AI-powered mentoring.",
+      "foundingDate": "2024",
+      "educationalLevel": "Diploma (Polytechnic)",
+      "educationalCredentialAwarded": "Test Preparation Certification",
+      "learningResourceType": [
+        "Mock Exam",
+        "Previous Year Question",
+        "Study Guide",
+        "Interactive Tutorial",
+        "Practice Question",
+        "Performance Analytics"
+      ],
+      "teaches": [
+        {
+          "@type": "Thing",
+          "name": "ECET 2027 Entrance Exam Preparation"
+        },
+        {
+          "@type": "Thing",
+          "name": "Civil Engineering"
+        },
+        {
+          "@type": "Thing",
+          "name": "Mechanical Engineering"
+        },
+        {
+          "@type": "Thing",
+          "name": "Electronics and Communication"
+        },
+        {
+          "@type": "Thing",
+          "name": "Electrical Engineering"
+        },
+        {
+          "@type": "Thing",
+          "name": "Computer Science and Engineering"
+        }
+      ]
+    },
+    {
+      "@type": "Course",
+      "@id": "https://justknown.vercel.app/courses/ecet-2027-preparation",
+      "name": "ECET 2027 Complete Preparation Course",
+      "description": "Complete preparation course for ECET 2027 entrance exam with branch-specific content, mock tests, and performance analytics.",
+      "url": "https://justknown.vercel.app/tests",
+      "image": "https://justknown.vercel.app/og-image.svg",
+      "provider": {
+        "@id": "https://justknown.vercel.app/#organization"
+      },
+      "courseMode": "Online",
+      "isAccessibleForFree": true,
+      "numberOfCredits": 100,
+      "educationalLevel": "Diploma Level"
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Home",
+          "item": "https://justknown.vercel.app"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Tests",
+          "item": "https://justknown.vercel.app/tests"
+        },
+        {
+          "@type": "ListItem",
+          "position": 3,
+          "name": "Daily Test",
+          "item": "https://justknown.vercel.app/daily-test"
+        },
+        {
+          "@type": "ListItem",
+          "position": 4,
+          "name": "Materials",
+          "item": "https://justknown.vercel.app/materials"
+        },
+        {
+          "@type": "ListItem",
+          "position": 5,
+          "name": "Leaderboard",
+          "item": "https://justknown.vercel.app/leaderboard"
+        }
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "What is JustKnown?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "JustKnown is a comprehensive ECET 2027 preparation platform designed specifically for AP polytechnic diploma students. It offers branch-specific mock tests, previous year questions, daily challenges, study materials, and AI-powered doubt solving."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Is JustKnown free?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes, JustKnown offers a free tier with limited access to tests and materials. Plus costs ₹149 for one year and Pro costs ₹249 for one year."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Which branches does JustKnown cover?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "JustKnown covers Civil Engineering, Mechanical Engineering, Electronics & Communication Engineering, Electrical Engineering, and Computer Science & Engineering - all tailored for ECET 2027."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What is War Mode?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "War Mode is JustKnown's competitive testing feature where students compete with other users in real-time tests with live rankings and leaderboards."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How does AI doubt solving work?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "JustKnown's AI Chat feature analyzes your weak areas from test performance and provides personalized explanations, solution approaches, and related practice questions."
+          }
+        }
+      ]
+    },
+    {
+      "@type": "AggregateOffer",
+      "@id": "https://justknown.vercel.app/pricing",
+      "priceCurrency": "INR",
+      "offers": [
+        {
+          "@type": "Offer",
+          "name": "Free Plan",
+          "price": "0",
+          "priceCurrency": "INR",
+          "url": "https://justknown.vercel.app",
+          "availability": "https://schema.org/InStock",
+          "description": "Limited access to free tests and materials"
+        },
+        {
+          "@type": "Offer",
+          "name": "Plus Plan",
+          "price": "149",
+          "priceCurrency": "INR",
+          "url": "https://justknown.vercel.app/pricing",
+          "availability": "https://schema.org/InStock",
+          "description": "One year of Plus access to tests and study materials"
+        },
+        {
+          "@type": "Offer",
+          "name": "Pro Plan",
+          "price": "249",
+          "priceCurrency": "INR",
+          "url": "https://justknown.vercel.app/pricing",
+          "availability": "https://schema.org/InStock",
+          "description": "One year of Pro access including AI doubt solving and analytics"
+        }
+      ]
+    },
+    {
+      "@type": "CollectionPage",
+      "@id": "https://justknown.vercel.app/tests",
+      "name": "Test Collection",
+      "description": "Comprehensive collection of ECET 2027 mock tests, previous year questions, and practice tests across all engineering branches.",
+      "url": "https://justknown.vercel.app/tests",
+      "mainEntity": {
+        "@type": "ItemList",
+        "itemListElement": [
+          {
+            "@type": "Thing",
+            "name": "Mock Tests"
+          },
+          {
+            "@type": "Thing",
+            "name": "Previous Year Questions (PYQ)"
+          },
+          {
+            "@type": "Thing",
+            "name": "Daily Challenges"
+          },
+          {
+            "@type": "Thing",
+            "name": "War Mode Competitions"
+          },
+          {
+            "@type": "Thing",
+            "name": "Subject-wise Tests"
+          }
+        ]
+      }
+    },
+    {
+      "@type": "WebPage",
+      "@id": "https://justknown.vercel.app/pricing",
+      "name": "Pricing Plans",
+      "description": "Flexible subscription plans starting from free to premium, designed for every student's budget and preparation timeline.",
+      "url": "https://justknown.vercel.app/pricing",
+      "isPartOf": {
+        "@id": "https://justknown.vercel.app/#website"
+      }
+    },
+    {
+      "@type": "WebPage",
+      "@id": "https://justknown.vercel.app/leaderboard",
+      "name": "Global Leaderboard",
+      "description": "Live rankings of top-performing ECET 2027 students. Track your rank and compete with peers across all branches.",
+      "url": "https://justknown.vercel.app/leaderboard",
+      "isPartOf": {
+        "@id": "https://justknown.vercel.app/#website"
+      }
+    },
+    {
+      "@type": "WebPage",
+      "@id": "https://justknown.vercel.app/challenge",
+      "name": "Daily Challenges",
+      "description": "Daily refreshing challenges and streaks to maintain consistent practice and competitive engagement.",
+      "url": "https://justknown.vercel.app/challenge",
+      "isPartOf": {
+        "@id": "https://justknown.vercel.app/#website"
+      }
+    }
+  ]
+}

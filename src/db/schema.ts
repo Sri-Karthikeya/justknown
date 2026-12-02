@@ -1,0 +1,380 @@
+import {
+  pgTable,
+  serial,
+  varchar,
+  text,
+  integer,
+  boolean,
+  timestamp,
+  date,
+  jsonb,
+  primaryKey,
+  uniqueIndex,
+  index,
+} from "drizzle-orm/pg-core";
+import { relations } from "drizzle-orm";
+
+// ---- TABLE 1: BRANCHES ----
+export const branches = pgTable("branches", {
+  id: varchar("id", { length: 10 }).primaryKey(),
+  name: varchar("name", { length: 100 }).notNull(),
+});
+
+// ---- TABLE 2: SUBJECTS ----
+export const subjects = pgTable("subjects", {
+  id: serial("id").primaryKey(),
+  branchId: varchar("branch_id", { length: 10 }).references(() => branches.id),
+  name: varchar("name", { length: 100 }).notNull(),
+  isCommon: boolean("is_common").default(false),
+});
+
+// ---- TABLE 3: TESTS ----
+export const tests = pgTable(
+  "tests",
+  {
+    id: serial("id").primaryKey(),
+    title: varchar("title", { length: 200 }).notNull(),
+    branchId: varchar("branch_id", { length: 10 }).references(() => branches.id),
+    subjectId: integer("subject_id").references(() => subjects.id),
+    testType: varchar("test_type", { length: 30 }).notNull(),
+    difficulty: varchar("difficulty", { length: 10 }).default("mixed"),
+    totalQuestions: integer("total_questions").notNull(),
+    durationMinutes: integer("duration_minutes").notNull(),
+    year: integer("year"),
+    tags: text("tags").array(),
+    isActive: boolean("is_active").default(true),
+    createdAt: timestamp("created_at").defaultNow(),
+  },
+  (t) => ({
+    branchIdx: index("idx_tests_branch").on(t.branchId),
+    typeIdx: index("idx_tests_type").on(t.testType),
+  })
+);
+
+// ---- TABLE 4: TEST_PLAN_ACCESS ----
+export const testPlanAccess = pgTable(
+  "test_plan_access",
+  {
+    testId: integer("test_id")
+      .references(() => tests.id, { onDelete: "cascade" })
+      .notNull(),
+    planType: varchar("plan_type", { length: 20 }).notNull(),
+  },
+  (t) => ({
+    pk: primaryKey({ columns: [t.testId, t.planType] }),
+    planIdx: index("idx_tpa_plan").on(t.planType),
+  })
+);
+
+// ---- TABLE 5: QUESTIONS ----
+export const questions = pgTable(
+  "questions",
+  {
+    id: serial("id").primaryKey(),
+    testId: integer("test_id")
+      .references(() => tests.id, { onDelete: "cascade" })
+      .notNull(),
+    subjectId: integer("subject_id").references(() => subjects.id),
+    questionNo: integer("question_no").notNull(),
+    questionText: text("question_text").notNull(),
+    optionA: text("option_a").notNull(),
+    optionB: text("option_b").notNull(),
+    optionC: text("option_c").notNull(),
+    optionD: text("option_d").notNull(),
+    correctOption: varchar("correct_option", { length: 1 }).notNull(),
+    solution: text("solution"),
+    topic: varchar("topic", { length: 100 }),
+    difficulty: varchar("difficulty", { length: 10 }),
+    imageUrl: text("image_url"),
+  },
+  (t) => ({
+    testIdx: index("idx_questions_test").on(t.testId),
+  })
+);
+
+// ---- TABLE 6: NOTES ----
+export const notes = pgTable("notes", {
+  id: serial("id").primaryKey(),
+  branchId: varchar("branch_id", { length: 10 }).references(() => branches.id),
+  // When true, this row applies to every branch and branchId is left NULL —
+  // mirrors the subjects.isCommon convention, so a "common subject" note
+  // (Maths/Physics/Chemistry) is stored ONCE instead of once per branch.
+  isCommon: boolean("is_common").default(false),
+  subjectId: integer("subject_id").references(() => subjects.id),
+  topic: varchar("topic", { length: 150 }).notNull(),
+  title: varchar("title", { length: 200 }).notNull(),
+  content: text("content").notNull(),
+  noteType: varchar("note_type", { length: 30 }).default("theory"),
+  minPlan: varchar("min_plan", { length: 20 }).default("free"),
+  isActive: boolean("is_active").default(true),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+// ---- TABLE 7: FORMULAS ----
+export const formulas = pgTable("formulas", {
+  id: serial("id").primaryKey(),
+  branchId: varchar("branch_id", { length: 10 }).references(() => branches.id),
+  isCommon: boolean("is_common").default(false),
+  subjectId: integer("subject_id").references(() => subjects.id),
+  topic: varchar("topic", { length: 150 }).notNull(),
+  formulaName: varchar("formula_name", { length: 200 }).notNull(),
+  formulaText: text("formula_text").notNull(),
+  example: text("example"),
+  minPlan: varchar("min_plan", { length: 20 }).default("plus"),
+  isActive: boolean("is_active").default(true),
+});
+
+// ---- TABLE 8: CHEAT_SHEETS ----
+export const cheatSheets = pgTable("cheat_sheets", {
+  id: serial("id").primaryKey(),
+  branchId: varchar("branch_id", { length: 10 }).references(() => branches.id),
+  isCommon: boolean("is_common").default(false),
+  subjectId: integer("subject_id").references(() => subjects.id),
+  topic: varchar("topic", { length: 150 }).notNull(),
+  pointText: text("point_text").notNull(),
+  importance: varchar("importance", { length: 10 }).default("medium"),
+  minPlan: varchar("min_plan", { length: 20 }).default("plus"),
+  isActive: boolean("is_active").default(true),
+});
+
+// ---- TABLES 9-11: DAILY_SCHEDULE (one table per plan tier) ----
+// NOTE: previously a single `daily_schedule` table had `scheduledDate` as its
+// ONLY unique column — meaning only ONE row could exist per date across the
+// ENTIRE platform (not per branch). Scheduling CME then ECE for the same day
+// would silently overwrite CME's row. Fixed here with a composite unique
+// constraint on (scheduledDate, branchId) so every branch gets its own row.
+export const dailyScheduleBasic = pgTable(
+  "daily_schedule_basic",
+  {
+    id: serial("id").primaryKey(),
+    testId: integer("test_id").references(() => tests.id),
+    scheduledDate: date("scheduled_date").notNull(),
+    branchId: varchar("branch_id", { length: 10 }).references(() => branches.id),
+  },
+  (t) => ({
+    dateBranchUq: uniqueIndex("daily_schedule_basic_date_branch_uidx").on(t.scheduledDate, t.branchId),
+    dateIdx: index("idx_dsb_date").on(t.scheduledDate),
+  })
+);
+
+export const dailySchedulePlus = pgTable(
+  "daily_schedule_plus",
+  {
+    id: serial("id").primaryKey(),
+    testId: integer("test_id").references(() => tests.id),
+    scheduledDate: date("scheduled_date").notNull(),
+    branchId: varchar("branch_id", { length: 10 }).references(() => branches.id),
+  },
+  (t) => ({
+    dateBranchUq: uniqueIndex("daily_schedule_plus_date_branch_uidx").on(t.scheduledDate, t.branchId),
+    dateIdx: index("idx_dsp_date").on(t.scheduledDate),
+  })
+);
+
+export const dailySchedulePro = pgTable(
+  "daily_schedule_pro",
+  {
+    id: serial("id").primaryKey(),
+    testId: integer("test_id").references(() => tests.id),
+    scheduledDate: date("scheduled_date").notNull(),
+    branchId: varchar("branch_id", { length: 10 }).references(() => branches.id),
+  },
+  (t) => ({
+    dateBranchUq: uniqueIndex("daily_schedule_pro_date_branch_uidx").on(t.scheduledDate, t.branchId),
+    dateIdx: index("idx_dspro_date").on(t.scheduledDate),
+  })
+);
+
+// ---- TABLES 12-13: WEEKLY_SCHEDULE (Plus and Pro only — no Basic weekly tier) ----
+export const weeklySchedulePlus = pgTable(
+  "weekly_schedule_plus",
+  {
+    id: serial("id").primaryKey(),
+    testId: integer("test_id").references(() => tests.id),
+    weekStart: date("week_start").notNull(),
+    branchId: varchar("branch_id", { length: 10 }).references(() => branches.id),
+  },
+  (t) => ({
+    weekBranchUq: uniqueIndex("weekly_schedule_plus_week_branch_uidx").on(t.weekStart, t.branchId),
+    weekIdx: index("idx_wsp_week").on(t.weekStart),
+  })
+);
+
+export const weeklySchedulePro = pgTable(
+  "weekly_schedule_pro",
+  {
+    id: serial("id").primaryKey(),
+    testId: integer("test_id").references(() => tests.id),
+    weekStart: date("week_start").notNull(),
+    branchId: varchar("branch_id", { length: 10 }).references(() => branches.id),
+  },
+  (t) => ({
+    weekBranchUq: uniqueIndex("weekly_schedule_pro_week_branch_uidx").on(t.weekStart, t.branchId),
+    weekIdx: index("idx_wspro_week").on(t.weekStart),
+  })
+);
+
+// ---- TABLE 11: MATERIALS ----
+export const materials = pgTable("materials", {
+  id: serial("id").primaryKey(),
+  branchId: varchar("branch_id", { length: 10 }).references(() => branches.id),
+  isCommon: boolean("is_common").default(false),
+  subjectId: integer("subject_id").references(() => subjects.id),
+  title: varchar("title", { length: 200 }).notNull(),
+  materialType: varchar("material_type", { length: 30 }).notNull(),
+  fileUrl: text("file_url").notNull(),
+  pages: integer("pages"),
+  minPlan: varchar("min_plan", { length: 20 }).default("plus"),
+  isActive: boolean("is_active").default(true),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+// ---- TABLE: SYLLABUS_CHAPTERS ----
+// A chapter always belongs to a subject (which already carries branchId /
+// isCommon), so no separate branch column is needed here.
+//
+// IMPORTANT: `name` should match the `topic` string already used on that
+// subject's questions (e.g. "Digital Electronics"). Proficiency tracking
+// (see /api/tests/[id]/submit and /api/admin/syllabus/backfill) works by
+// matching questions.topic → syllabus_chapters.name (case/whitespace
+// insensitive) — there's no separate tagging step on individual questions.
+export const syllabusChapters = pgTable(
+  "syllabus_chapters",
+  {
+    id: serial("id").primaryKey(),
+    subjectId: integer("subject_id")
+      .references(() => subjects.id, { onDelete: "cascade" })
+      .notNull(),
+    name: varchar("name", { length: 150 }).notNull(),
+    chapterNo: integer("chapter_no").default(0),
+    description: text("description"),
+    isActive: boolean("is_active").default(true),
+    createdAt: timestamp("created_at").defaultNow(),
+  },
+  (t) => ({
+    subjectIdx: index("idx_syllabus_chapters_subject").on(t.subjectId),
+  })
+);
+
+// ---- TABLE: SYLLABUS_TOPICS ----
+// Purely content — a further breakdown shown under a chapter (e.g. chapter
+// "Digital Electronics" → topics "Number Systems", "Logic Gates", ...).
+// Deliberately has NO proficiency tracking: unlike syllabus_chapters.name
+// (which matches questions.topic to compute real accuracy), there is no
+// existing per-question field granular enough to link a question to one
+// specific topic within a chapter, and no way to backfill that for tests
+// already taken. So topics are informational only — just what's covered.
+export const syllabusTopics = pgTable(
+  "syllabus_topics",
+  {
+    id: serial("id").primaryKey(),
+    chapterId: integer("chapter_id")
+      .references(() => syllabusChapters.id, { onDelete: "cascade" })
+      .notNull(),
+    name: varchar("name", { length: 150 }).notNull(),
+    topicNo: integer("topic_no").default(0),
+    description: text("description"),
+    isActive: boolean("is_active").default(true),
+    createdAt: timestamp("created_at").defaultNow(),
+  },
+  (t) => ({
+    chapterIdx: index("idx_syllabus_topics_chapter").on(t.chapterId),
+  })
+);
+
+// ---- TABLE 12: INFO_PAGES ----
+export const infoPages = pgTable(
+  "info_pages",
+  {
+    id: serial("id").primaryKey(),
+    slug: varchar("slug", { length: 160 }).notNull().unique(),
+    title: varchar("title", { length: 220 }).notNull(),
+    subtitle: varchar("subtitle", { length: 280 }),
+    category: varchar("category", { length: 80 }).default("general"),
+    audience: varchar("audience", { length: 80 }).default("students"),
+    summary: text("summary").notNull(),
+    coverIcon: varchar("cover_icon", { length: 40 }).default("info"),
+    accentColor: varchar("accent_color", { length: 30 }).default("blue"),
+    content: text("content").notNull(),
+    contentJson: jsonb("content_json"),
+    links: jsonb("links"),
+    tags: text("tags").array(),
+    branchId: varchar("branch_id", { length: 10 }).references(() => branches.id),
+    minPlan: varchar("min_plan", { length: 20 }).default("free"),
+    priority: integer("priority").default(0),
+    readMinutes: integer("read_minutes").default(3),
+    isActive: boolean("is_active").default(true),
+    publishedAt: timestamp("published_at").defaultNow(),
+    createdAt: timestamp("created_at").defaultNow(),
+    updatedAt: timestamp("updated_at").defaultNow(),
+  },
+  (t) => ({
+    slugIdx: uniqueIndex("idx_info_pages_slug").on(t.slug),
+    activeIdx: index("idx_info_pages_active").on(t.isActive),
+    categoryIdx: index("idx_info_pages_category").on(t.category),
+    branchIdx: index("idx_info_pages_branch").on(t.branchId),
+  })
+);
+
+// ---- TABLE 13: PAYMENTS ----
+export const payments = pgTable(
+  "payments",
+  {
+    id: serial("id").primaryKey(),
+    uid: varchar("uid", { length: 100 }).notNull(),
+    email: varchar("email", { length: 200 }).notNull(),
+    planType: varchar("plan_type", { length: 20 }).notNull(),
+    amount: integer("amount").notNull(),
+    upiTxnId: varchar("upi_txn_id", { length: 100 }).unique(),
+    screenshotUrl: text("screenshot_url"),
+    status: varchar("status", { length: 20 }).default("pending"),
+    submittedAt: timestamp("submitted_at").defaultNow(),
+    verifiedAt: timestamp("verified_at"),
+    verifiedBy: varchar("verified_by", { length: 100 }),
+  }
+);
+
+// ---- TABLE 14: PLATFORM_CONFIG ----
+export const platformConfig = pgTable("platform_config", {
+  id: serial("id").primaryKey(),
+  key: varchar("key", { length: 100 }).notNull().unique(),
+  value: text("value").notNull(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+// ---- TABLE 15: ADMIN_LOGS ----
+export const adminLogs = pgTable("admin_logs", {
+  id: serial("id").primaryKey(),
+  adminUid: varchar("admin_uid", { length: 100 }).notNull(),
+  action: varchar("action", { length: 200 }).notNull(),
+  targetUid: varchar("target_uid", { length: 100 }),
+  metadata: text("metadata"), // JSON string
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+// ---- RELATIONS ----
+export const testsRelations = relations(tests, ({ many, one }) => ({
+  questions: many(questions),
+  planAccess: many(testPlanAccess),
+  branch: one(branches, { fields: [tests.branchId], references: [branches.id] }),
+  subject: one(subjects, { fields: [tests.subjectId], references: [subjects.id] }),
+}));
+
+export const questionsRelations = relations(questions, ({ one }) => ({
+  test: one(tests, { fields: [questions.testId], references: [tests.id] }),
+  subject: one(subjects, { fields: [questions.subjectId], references: [subjects.id] }),
+}));
+
+export const subjectsRelations = relations(subjects, ({ one, many }) => ({
+  branch: one(branches, { fields: [subjects.branchId], references: [branches.id] }),
+  chapters: many(syllabusChapters),
+}));
+
+export const syllabusChaptersRelations = relations(syllabusChapters, ({ one, many }) => ({
+  subject: one(subjects, { fields: [syllabusChapters.subjectId], references: [subjects.id] }),
+  topics: many(syllabusTopics),
+}));
+
+export const syllabusTopicsRelations = relations(syllabusTopics, ({ one }) => ({
+  chapter: one(syllabusChapters, { fields: [syllabusTopics.chapterId], references: [syllabusChapters.id] }),
+}));

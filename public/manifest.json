@@ -1,0 +1,15 @@
+{
+  "name": "JustKnown",
+  "short_name": "JustKnown",
+  "description": "ECET 2027 Preparation Platform for AP Diploma Students",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#17181B",
+  "theme_color": "#17181B",
+  "orientation": "portrait",
+  "icons": [
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
+
+

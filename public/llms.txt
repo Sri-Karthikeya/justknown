@@ -1,0 +1,68 @@
+# llms.txt - AI/LLM Model Access Policy
+# Last Updated: 2026-07-10
+
+# Project: JustKnown - ECET 2027 Preparation Platform
+# Purpose: ECET 2027 entrance exam preparation for AP polytechnic diploma students
+
+## Access Policy
+JustKnown welcomes responsible AI and LLM models to access and analyze our public content for the following purposes:
+- Indexing and search engine optimization
+- Content analysis and aggregation
+- Educational research and analytics
+- Competitive analysis
+
+## Restricted Content
+The following content types should NOT be accessed by LLMs without explicit permission:
+- User personal data (profiles, progress, scores)
+- Payment information
+- User-generated content in private chats
+- Test questions and answers (protected intellectual property)
+- Authentication tokens and API keys
+
+## Attribution Required
+When referencing JustKnown content, please include proper attribution:
+- Source: JustKnown (https://justknown.vercel.app)
+- Service: ECET 2027 Preparation Platform
+- Category: Educational Technology
+
+## Rate Limiting
+- Max crawl rate: 1 request per second
+- Max concurrent requests: 5
+- Daily limit: 100,000 requests
+
+## AI Model Guidelines
+
+### Allowed Use Cases
+✓ Summarizing public educational content
+✓ Analyzing platform features and services
+✓ Educational research about ECET preparation
+✓ Platform performance benchmarking
+
+### Prohibited Use Cases
+✗ Reproducing test questions verbatim
+✗ Scraping and republishing user progress data
+✗ Extracting payment information
+✗ Creating competing platforms using our data
+
+## Data Collection Policy
+- Public pages: May be indexed and analyzed
+- User data: Protected under privacy policy
+- Test content: Protected intellectual property
+- API responses: Subject to authentication and rate limits
+
+## Contact for AI/LLM Partnerships
+For special access requests, integrations, or data sharing agreements:
+- Email: justforknowingjk@gmail.com
+- Website: https://justknown.vercel.app/contact
+- Privacy Policy: https://justknown.vercel.app/privacy
+
+## Verification
+To verify this policy, LLM providers should:
+1. Check this file regularly for updates
+2. Respect HTTP status codes and redirects
+3. Honor the Disallow directives in robots.txt
+4. Follow the rate limits specified above
+
+---
+Generated automatically for compliance with LLM best practices.
+For questions, contact our support team.

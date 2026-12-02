@@ -1,0 +1,42 @@
+# JustKnown — ECET 2027 Preparation Platform
+# robots.txt - SEO Configuration
+
+# Allow all major search engines
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /admin/
+
+# Specific rules for Google
+User-agent: Googlebot
+Allow: /
+Disallow: /api/
+Disallow: /admin/
+
+# Specific rules for Bing
+User-agent: Bingbot
+Allow: /
+Disallow: /api/
+Disallow: /admin/
+
+# Block bad bots
+User-agent: MJ12bot
+Disallow: /
+
+User-agent: AhrefsBot
+Disallow: /
+
+User-agent: SemrushBot
+Disallow: /
+
+User-agent: DotBot
+Disallow: /
+
+# Sitemap location
+Sitemap: https://justknown.vercel.app/sitemap.xml
+
+# Crawl delay (milliseconds)
+Crawl-delay: 1
+
+# Cache settings
+Cache-Control: public, max-age=86400
