@@ -29,11 +29,11 @@ export async function POST(req: NextRequest) {
     const now = Date.now();
     const userRef = adminDb.ref(`2027users/${uid}`);
     const existingSnap = await userRef.child("profile").get();
-    const requestedName = parsed.data.name
-      ?.replace(/[\u0000-\u001F\u007F-\u009F]/g, "")
-      .trim()
-      .slice(0, 60);
-    const safeName = requestedName || decoded.name?.slice(0, 60) || "Student";
+    const cleanName = (value: unknown) =>
+      typeof value === "string"
+        ? value.replace(/[\u0000-\u001F\u007F-\u009F]/g, "").trim().slice(0, 60)
+        : "";
+    const safeName = cleanName(parsed.data.name) || cleanName(decoded.name) || "Student";
     const verifiedEmail = decoded.email || "";
 
     if (!existingSnap.exists()) {
