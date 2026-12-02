@@ -16,7 +16,7 @@ import {
 } from "firebase/auth";
 import { ref, get, set, update, onValue, off, onDisconnect, serverTimestamp } from "firebase/database";
 import { auth, db } from "@/lib/firebase";
-import type { FullUser, UserPlan, Branch } from "@/types";
+import type { FullUser, Branch } from "@/types";
 import { getEffectivePlan } from "@/types";
 import { subscribeToPlatformConfig } from "@/lib/platform-config";
 import type { PlatformConfig } from "@/types";
@@ -30,16 +30,18 @@ interface AuthContextType {
   user: User | null;
   userData: FullUser | null;
   loading: boolean;
+  emailVerified: boolean;
   effectivePlan: string;
   storedPlanType: string;
   login: (email: string, password: string) => Promise<void>;
   register: (email: string, password: string, name: string) => Promise<void>;
-  registerWithGoogle: (onStatus?: (message: string) => void) => Promise<void>;
+  registerWithGoogle: (onStatus?: (message: string) => void) => Promise<boolean>;
   loginWithGoogle: () => Promise<void>;
   logout: () => Promise<void>;
   setBranch: (branch: Branch) => Promise<void>;
   refreshUserData: () => Promise<void>;
   getIdToken: () => Promise<string | null>;
+  refreshVerification: () => Promise<boolean>;
   // Lets a Google-signed-in user add an email/password credential to their
   // SAME account, so it can be used with either sign-in method going forward.
   linkEmailPassword: (password: string) => Promise<void>;
@@ -52,33 +54,14 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType>({} as AuthContextType);
 
-const STARTER_PLAN_DURATION_MS = 365 * 24 * 60 * 60 * 1000;
-
-function buildStarterPlan(now = Date.now()): UserPlan {
-  return {
-    type: "basic",
-    activatedAt: now,
-    expiresAt: now + STARTER_PLAN_DURATION_MS,
-  };
-}
-
-async function upgradeFreePlanToStarter(uid: string) {
-  const planRef = ref(db, `2027users/${uid}/plan`);
-  const planSnap = await get(planRef);
-  if (!planSnap.exists()) return;
-  const currentPlan = planSnap.val() as UserPlan;
-  if (currentPlan?.type !== "free") return;
-  await set(planRef, buildStarterPlan()).catch(() => {});
-}
-
-async function createServerProfile(token: string, name: string, email: string) {
+async function createServerProfile(token: string, name?: string) {
   const res = await fetch("/api/auth/profile", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify({ name, email }),
+    body: name ? JSON.stringify({ name }) : "{}",
   });
 
   if (!res.ok) {
@@ -86,8 +69,20 @@ async function createServerProfile(token: string, name: string, email: string) {
   }
 }
 
+function verificationContinueUrl(): string {
+  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || window.location.origin;
+  const target = new URL("/verify-email", baseUrl);
+  const current = new URLSearchParams(window.location.search);
+  const intent = current.get("intent") || window.sessionStorage.getItem("jk_intent");
+  const next = current.get("next");
+  if (intent === "plus_trial" || intent === "plus_pay") target.searchParams.set("intent", intent);
+  if (next) target.searchParams.set("next", next);
+  return target.toString();
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
+  const [emailVerified, setEmailVerified] = useState(false);
   const [userData, setUserData] = useState<FullUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [platformConfig, setPlatformConfig] = useState<PlatformConfig | null>(null);
@@ -136,20 +131,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // already have, don't wait on any writes.
         setUserData(fullSnap.val());
         setUser(firebaseUser);
+        setEmailVerified(firebaseUser.emailVerified);
         setLoading(false);
 
-        // Background, non-blocking: bump free→starter plan and lastLogin.
-        // The real-time `onValue` listener (below) picks up any change
-        // upgradeFreePlanToStarter makes, so we don't need to await/reload here.
-        upgradeFreePlanToStarter(firebaseUser.uid).catch(() => {});
-        update(ref(db, `2027users/${firebaseUser.uid}/profile`), {
-          lastLogin: Date.now(),
-        }).catch(() => {});
+        void firebaseUser
+          .getIdToken()
+          .then((token) => createServerProfile(token))
+          .catch(() => {});
         return;
 
       } else {
         setUser(null);
         setUserData(null);
+        setEmailVerified(false);
       }
       setLoading(false);
     });
@@ -166,6 +160,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     onValue(userRef, handler);
     return () => off(userRef, "value", handler);
   }, [user?.uid]);
+
+  useEffect(() => {
+    const expiresAt = Number(userData?.trial?.expiresAt);
+    if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) return;
+    const timer = window.setTimeout(() => {
+      setUserData((current) => current ? { ...current } : current);
+    }, expiresAt - Date.now() + 20);
+    return () => window.clearTimeout(timer);
+  }, [userData?.trial?.expiresAt]);
 
   // Presence tracking
   useEffect(() => {
@@ -236,7 +239,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       err.code = "auth/no-account";
       throw err;
     }
-    await upgradeFreePlanToStarter(cred.user.uid);
     // onAuthStateChanged handles setUser since record exists
   };
 
@@ -258,6 +260,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     const credential = EmailAuthProvider.credential(email, password);
     await linkWithCredential(auth.currentUser, credential);
+    await auth.currentUser.reload();
+    await auth.currentUser.getIdToken(true);
+    setEmailVerified(auth.currentUser.emailVerified);
     // Refresh so providerData reflects the newly linked credential.
     setUser(auth.currentUser);
   };
@@ -300,21 +305,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       await updateProfile(cred.user, { displayName: name });
-
-      try {
-        const { getPlatformConfig } = await import("@/lib/platform-config");
-        const config = await getPlatformConfig();
-        if (config.features.email_notifications) {
-          await sendEmailVerification(cred.user);
-        }
-      } catch {}
-
       const token = await cred.user.getIdToken();
-      await createServerProfile(token, name, email);
+      await createServerProfile(token, name);
+      let verificationEmailFailed = false;
+      try {
+        await sendEmailVerification(cred.user, {
+          url: verificationContinueUrl(),
+          handleCodeInApp: false,
+        });
+      } catch {
+        verificationEmailFailed = true;
+      }
 
       // Record written — now safe to set user state
       setUser(cred.user);
+      setEmailVerified(cred.user.emailVerified);
       await loadUserData(cred.user.uid);
+      if (verificationEmailFailed) {
+        const error = new Error("Your account is ready, but the verification email could not be sent. Please resend it.") as Error & { code?: string };
+        error.code = "auth/verification-email-failed";
+        throw error;
+      }
     } finally {
       emailRegisterInProgress.current = false;
     }
@@ -328,20 +339,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const cred = await signInWithPopup(auth, provider);
       onStatus?.("Setting up your JustKnown profile...");
       const snap = await get(ref(db, `2027users/${cred.user.uid}/profile`));
+      const isNew = !snap.exists();
 
-      if (!snap.exists()) {
+      if (isNew) {
         onStatus?.("Creating your study record...");
         await createServerProfile(
           await cred.user.getIdToken(),
-          cred.user.displayName || "Student",
-          cred.user.email || ""
+          cred.user.displayName || "Student"
         );
       }
 
       onStatus?.("Opening profile setup...");
-      await upgradeFreePlanToStarter(cred.user.uid);
       setUser(cred.user);
+      setEmailVerified(cred.user.emailVerified);
       await loadUserData(cred.user.uid);
+      return isNew;
     } finally {
       emailRegisterInProgress.current = false;
     }
@@ -357,7 +369,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       err.code = "auth/no-account";
       throw err;
     }
-    await upgradeFreePlanToStarter(cred.user.uid);
     // onAuthStateChanged already set user state since record exists
   };
 
@@ -387,22 +398,50 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const getIdToken = async () => {
-    if (!user) return null;
-    return user.getIdToken();
+    const currentUser = auth.currentUser;
+    if (!currentUser) return null;
+    return currentUser.getIdToken();
+  };
+
+  const refreshVerification = async () => {
+    const currentUser = auth.currentUser;
+    if (!currentUser) return false;
+    await currentUser.reload();
+    await currentUser.getIdToken(true);
+    setUser(currentUser);
+    setEmailVerified(currentUser.emailVerified);
+    return currentUser.emailVerified;
   };
 
   const storedPlanType = userData?.plan
-    ? getEffectivePlan(userData.plan as any)
+    ? getEffectivePlan(userData.plan)
     : "free";
 
+  const effectivePlanFromSources = getEffectivePlan(
+    userData?.plan,
+    userData?.trial,
+    userData?.grants
+  );
+  const hasActivePaymentGrant = Object.values(userData?.grants ?? {}).some((grant) => {
+    if (!grant || grant.plan !== "plus" || grant.revokedAt != null) return false;
+    const startsAt = Number(grant.startsAt ?? grant.startedAt ?? 0);
+    const expiresAt = grant.expiresAt === null ? null : Number(grant.expiresAt);
+    return Number.isFinite(startsAt) && startsAt <= Date.now() &&
+      (expiresAt === null || (Number.isFinite(expiresAt) && expiresAt > Date.now()));
+  });
+
   const effectivePlan = (() => {
-    if (storedPlanType === "free") return "free";
-    if (!platformConfig) return storedPlanType;
-    const planKey = storedPlanType as keyof typeof platformConfig.plans;
-    if (platformConfig.plans[planKey] === false) {
-      return PLAN_FALLBACK[storedPlanType] ?? "free";
+    if (effectivePlanFromSources === "free") return "free";
+    if (!platformConfig) return effectivePlanFromSources;
+
+    let visiblePlan: string = effectivePlanFromSources;
+    while (
+      platformConfig.plans[visiblePlan as keyof typeof platformConfig.plans] === false &&
+      !(visiblePlan === "plus" && hasActivePaymentGrant)
+    ) {
+      visiblePlan = PLAN_FALLBACK[visiblePlan] ?? "free";
     }
-    return storedPlanType;
+    return visiblePlan;
   })();
 
   return (
@@ -411,6 +450,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         user,
         userData,
         loading,
+        emailVerified,
         effectivePlan,
         storedPlanType,
         login,
@@ -421,6 +461,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setBranch,
         refreshUserData,
         getIdToken,
+        refreshVerification,
         linkEmailPassword,
         hasPasswordProvider,
         platformConfig,

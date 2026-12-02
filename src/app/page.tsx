@@ -10,6 +10,7 @@ import {
 import BrandLogo from "@/components/BrandLogo";
 import LeaderboardPreview from "@/components/LeaderboardPreview";
 import { useAuth } from "@/hooks/useAuth";
+import { withAuthIntent } from "@/lib/trial-client";
 import { useRouter } from "next/navigation";
 import { BRANCHES, type Branch, type Test, type PlanType, type PlatformConfig } from "@/types";
 
@@ -605,11 +606,17 @@ export default function HomePage() {
                 ) : (
                   <button
                     type="button"
-                    onClick={() => router.push(user ? "/pricing" : "/register?next=pricing")}
+                    onClick={() => router.push(
+                      plan.id === "plus" && platformConfig?.trial?.enabled === true
+                        ? withAuthIntent("/register", "plus_trial", "/dashboard")
+                        : user ? "/pricing" : "/register?next=pricing"
+                    )}
                     className={`w-full text-center py-2.5 rounded-xl text-sm font-semibold transition-all ${plan.war ? "btn-war" : plan.popular ? "btn-primary" : "btn-ghost"
                       }`}
                   >
-                    Get {plan.name} →
+                    {plan.id === "plus" && platformConfig?.trial?.enabled === true
+                      ? "Start 2-day free trial"
+                      : `Get ${plan.name} →`}
                   </button>
                 )}
               </motion.div>

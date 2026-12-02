@@ -31,7 +31,9 @@ export default function DailyTestPage() {
     return { key, label: format(d, "EEE"), done: !!userData?.streak?.history?.[key] };
   });
 
-  const planTier = userData?.plan ? getPlanTier(getEffectivePlan(userData.plan)) : "basic";
+  const planTier = userData?.plan
+    ? getPlanTier(getEffectivePlan(userData.plan, userData.trial, userData.grants))
+    : "basic";
 
   useEffect(() => {
     if (!branch) return;

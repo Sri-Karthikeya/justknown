@@ -11,6 +11,7 @@ import GoogleAnalytics from '@/components/GoogleAnalytics'
 import SmoothScroll from '@/components/SmoothScroll'
 import { SITE_URL, OG_IMAGE } from "@/lib/seo";
 import { siteStructuredData } from "@/lib/structured-data";
+import TrialExpiryMonitor from "@/components/auth/TrialExpiryMonitor";
 
 
 
@@ -113,6 +114,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body>
         <AuthProvider>
+          <TrialExpiryMonitor />
           {/* Global Navbar — appears on every page */}
           <Navbar />
 

@@ -1,7 +1,7 @@
 
 "use client";
 import { Suspense } from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
@@ -11,11 +11,15 @@ import BranchSelectModal from "@/components/auth/BranchSelectModal";
 import { getGoogleAuthErrorMessage } from "@/lib/auth-errors";
 import { auth } from "@/lib/firebase"; // ← THIS LINE IS NEW
 import toast from "react-hot-toast";
+import { getIntent, safeNext, saveIntent, startTrialFlow, withAuthIntent } from "@/lib/trial-client";
 
 function RegisterPageInner() {
   const { register, registerWithGoogle } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
+  const intent = getIntent(searchParams.get("intent"));
+  const rawNext = searchParams.get("next");
+  const nextRoute = rawNext === "pricing" ? "/pricing" : safeNext(rawNext);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -27,6 +31,10 @@ function RegisterPageInner() {
   const [loadingText, setLoadingText] = useState("");
   const [error, setError] = useState("");
   const [showBranchModal, setShowBranchModal] = useState(false);
+
+  useEffect(() => {
+    if (intent) saveIntent(intent);
+  }, [intent]);
 
 const handleRegister = async (e: React.FormEvent) => {
   e.preventDefault();
@@ -51,9 +59,17 @@ const handleRegister = async (e: React.FormEvent) => {
         });
       }
     }
+    if (intent === "plus_trial") {
+      router.push(withAuthIntent("/verify-email", intent, nextRoute));
+      return;
+    }
     setLoadingText("Opening profile setup...");
     setShowBranchModal(true);
   } catch (err: any) {
+    if (err?.code === "auth/verification-email-failed") {
+      router.push(withAuthIntent("/verify-email", intent, nextRoute));
+      return;
+    }
     const msg = err.code === "auth/email-already-in-use"
       ? "Email already registered. Try logging in."
       : "Registration failed. Try again.";
@@ -69,7 +85,28 @@ const handleRegister = async (e: React.FormEvent) => {
     setLoading(true);
     setLoadingText("Connecting Google...");
     try {
-      await registerWithGoogle(setLoadingText);
+      const isNew = await registerWithGoogle(setLoadingText);
+      if (intent === "plus_trial") {
+        const token = await auth.currentUser?.getIdToken();
+        if (token) {
+          let result = await startTrialFlow(token, { autoStart: isNew });
+          if (result.outcome === "needs_verification") {
+            router.push(withAuthIntent("/verify-email", intent, nextRoute));
+            return;
+          }
+          if (result.outcome === "confirm") {
+            if (window.confirm(`Start your ${result.entitlement.trialHours}-hour Plus trial? No payment is needed.`)) {
+              result = await startTrialFlow(token, { autoStart: true });
+            } else {
+              saveIntent(null);
+            }
+          }
+          if (result.outcome === "started") toast.success("Your Plus trial has started.");
+          else if (result.outcome === "active") toast.success("Your Plus trial is active.");
+          else if (result.outcome === "used") toast("You have already used your free trial.");
+          else if (result.outcome === "error") toast.error(result.message);
+        }
+      }
       if (googleReferral.trim()) {
         setLoadingText("Applying referral...");
         // Must get token AFTER registerWithGoogle() so auth.currentUser is set
@@ -95,8 +132,8 @@ const handleRegister = async (e: React.FormEvent) => {
   };
 
   const handleBranchSet = () => {
-    const next = searchParams.get("next");
-    router.push(next === "pricing" ? "/pricing" : "/dashboard");
+    saveIntent(null);
+    router.push(nextRoute);
   };
 
   return (
@@ -266,7 +303,7 @@ const handleRegister = async (e: React.FormEvent) => {
 
             <p className="text-center text-slate-500 text-sm mt-6">
               Already registered?{" "}
-              <Link href="/login" className="text-electric hover:text-electric-light">Login</Link>
+              <Link href={intent ? withAuthIntent("/login", intent, nextRoute) : "/login"} className="text-electric hover:text-electric-light">Login</Link>
             </p>
             <p className="text-center text-slate-600 text-xs mt-3">
               By registering you agree to our{" "}

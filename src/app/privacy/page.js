@@ -43,6 +43,8 @@ Last updated: June 10, 2026 · Effective from: June 10, 2026`,
 
 We retain your data as long as your account is active. If you request account deletion, we will delete your personal data within 30 days, except where required by law.
 
+To prevent repeat free-trial claims, we retain an HMAC hash of your normalized email and an HMAC hash of your IP address in a trial-claim record after account deletion; raw email and IP addresses are not stored in that record.
+
 Payment records (UPI transaction IDs and screenshots) are retained for a minimum of 2 years for financial compliance.`,
   },
   {

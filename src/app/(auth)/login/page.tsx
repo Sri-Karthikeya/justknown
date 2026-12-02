@@ -1,11 +1,13 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
 import { Mail, Lock, Eye, EyeOff, AlertCircle } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { getGoogleAuthErrorMessage } from "@/lib/auth-errors";
+import { getIntent, safeNext, saveIntent, startTrialFlow, withAuthIntent } from "@/lib/trial-client";
+import toast from "react-hot-toast";
 
 import { Suspense } from 'react'
 
@@ -18,7 +20,7 @@ export default function LoginPage() {
 }
 
 function LoginContent() {
-  const { login, loginWithGoogle } = useAuth();
+  const { login, loginWithGoogle, getIdToken } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
   const [email, setEmail] = useState("");
@@ -26,8 +28,54 @@ function LoginContent() {
   const [showPw, setShowPw] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const intent = getIntent(searchParams.get("intent"));
   const nextParam = searchParams.get("next");
-  const nextRoute = nextParam === "pricing" ? "/pricing" : nextParam === "syllabus" ? "/syllabus" : "/dashboard";
+  const nextRoute = nextParam === "pricing" ? "/pricing" : nextParam === "syllabus" ? "/syllabus" : safeNext(nextParam);
+
+  useEffect(() => {
+    if (intent) saveIntent(intent);
+  }, [intent]);
+
+  const finishLogin = async () => {
+    if (intent !== "plus_trial") {
+      saveIntent(null);
+      router.push(nextRoute);
+      return;
+    }
+
+    saveIntent(intent);
+    const token = await getIdToken();
+    if (!token) {
+      setError("Please sign in again to continue.");
+      return;
+    }
+
+    let result = await startTrialFlow(token);
+    if (result.outcome === "needs_verification") {
+      router.push(withAuthIntent("/verify-email", intent, nextRoute));
+      return;
+    }
+    if (result.outcome === "confirm") {
+      if (window.confirm(`Start your ${result.entitlement.trialHours}-hour Plus trial? No payment is needed.`)) {
+        result = await startTrialFlow(token, { autoStart: true });
+      } else {
+        saveIntent(null);
+        router.push(nextRoute);
+        return;
+      }
+    }
+
+    if (result.outcome === "started") toast.success("Your Plus trial has started.");
+    else if (result.outcome === "active") toast.success("Your Plus trial is active.");
+    else if (result.outcome === "used") toast("You have already used your free trial.");
+    else if (result.outcome === "already_plus") toast("Your account already has Plus access.");
+    else if (result.outcome === "error") {
+      setError(result.message);
+      return;
+    }
+    saveIntent(null);
+    router.push(result.outcome === "used" ? "/pricing" : nextRoute);
+  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -35,7 +83,7 @@ function LoginContent() {
     setLoading(true);
     try {
       await login(email, password);
-      router.push(nextRoute);
+      await finishLogin();
     } catch (err: any) {
       const msg =
         err.code === "auth/google-only-account"
@@ -58,8 +106,7 @@ function LoginContent() {
     setLoading(true);
     try {
       await loginWithGoogle();
-      router.push(nextRoute);
-      // REPLACE WITH:
+      await finishLogin();
     } catch (err: unknown) {
       const e = err as any;
       if (e?.code === "auth/no-account") {
@@ -186,7 +233,7 @@ function LoginContent() {
 
           <p className="text-center text-slate-500 text-sm mt-6">
             New student?{" "}
-            <Link href="/register" className="text-electric hover:text-electric-light">
+            <Link href={intent ? withAuthIntent("/register", intent, nextRoute) : "/register"} className="text-electric hover:text-electric-light">
               Register free
             </Link>
           </p>

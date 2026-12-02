@@ -13,6 +13,8 @@ import { useAuth } from "@/hooks/useAuth";
 import { getPlatformConfig } from "@/lib/platform-config";
 import { PLAN_LABELS, getPlanTier, getEffectiveStreak, type Test, type PlatformConfig, type PlanType } from "@/types";
 import { format } from "date-fns";
+import { loadTrialEligibility, startTrialFlow, withAuthIntent, type ClientEntitlement } from "@/lib/trial-client";
+import toast from "react-hot-toast";
 
 const TEST_TYPES: { value: string; label: string; color: string }[] = [
   { value: "all",           label: "All",           color: "text-slate-300 bg-navy-800 border-navy-700" },
@@ -54,6 +56,9 @@ export default function DashboardPage() {
     avgProficiency?: number | null;
     markedCount?: number;
   } | null>(null);
+  const [trialEntitlement, setTrialEntitlement] = useState<ClientEntitlement | null>(null);
+  const [trialCountdown, setTrialCountdown] = useState("");
+  const [trialBannerDismissed, setTrialBannerDismissed] = useState(false);
 
   const branch     = userData?.profile?.branch;
   const effStreak  = getEffectiveStreak(userData?.streak);
@@ -84,6 +89,62 @@ export default function DashboardPage() {
   useEffect(() => {
     getPlatformConfig().then(setConfig);
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    if (!user) { setTrialEntitlement(null); return; }
+    setTrialBannerDismissed(localStorage.getItem(`jk_trial_banner_dismissed:${user.uid}`) === "true");
+    user.getIdToken().then(loadTrialEligibility).then((value) => {
+      if (active) setTrialEntitlement(value);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [user?.uid]);
+
+  useEffect(() => {
+    const expiresAt = trialEntitlement?.trial.active ? trialEntitlement.trial.expiresAt : null;
+    if (!expiresAt || !user) return;
+    const tick = () => {
+      const remaining = expiresAt - Date.now();
+      if (remaining > 0) {
+        const days = Math.floor(remaining / 86_400_000);
+        const hours = Math.floor((remaining % 86_400_000) / 3_600_000);
+        const minutes = Math.floor((remaining % 3_600_000) / 60_000);
+        setTrialCountdown(days > 0 ? `${days}d ${hours}h left` : `${hours}h ${minutes}m left`);
+        return;
+      }
+      setTrialCountdown("0m left");
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [trialEntitlement?.trial.active, trialEntitlement?.trial.expiresAt, user?.uid]);
+
+  const handleTrialStart = async () => {
+    if (!user || !trialEntitlement) return;
+    if (trialEntitlement.trialEligibility === "needs_email_verification") {
+      router.push(withAuthIntent("/verify-email", "plus_trial", "/dashboard"));
+      return;
+    }
+    try {
+      const token = await user.getIdToken();
+      let result = await startTrialFlow(token);
+      if (result.outcome === "needs_verification") {
+        router.push(withAuthIntent("/verify-email", "plus_trial", "/dashboard"));
+        return;
+      }
+      if (result.outcome === "confirm") {
+        if (!window.confirm(`Start your ${result.entitlement.trialHours}-hour Plus trial? No payment is needed.`)) return;
+        result = await startTrialFlow(token, { autoStart: true });
+      }
+      if (result.outcome === "started") toast.success("Your Plus trial has started.");
+      else if (result.outcome === "active") toast.success("Your Plus trial is active.");
+      else if (result.outcome === "used") toast("You have already used your free trial.");
+      else if (result.outcome === "error") toast.error(result.message);
+      setTrialEntitlement(await loadTrialEligibility(token));
+    } catch {
+      toast.error("Unable to start your trial right now.");
+    }
+  };
 
   // Fetch tests — always fresh, no caching
   useEffect(() => {
@@ -222,6 +283,39 @@ export default function DashboardPage() {
           </div>
         </motion.div>
       )}
+
+      {trialEntitlement?.trial.active && (
+        <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} className="glass rounded-2xl p-4 mb-5 border border-electric/30 bg-electric/5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="font-semibold text-white">Plus trial: {trialCountdown}</p>
+            <p className="text-slate-400 text-xs mt-1">Your Plus access and progress continue during the trial.</p>
+          </div>
+          <Link href="/pricing" className="btn-ghost px-4 py-2 text-sm">Get Plus</Link>
+        </motion.div>
+      )}
+
+      {!trialEntitlement?.trial.active && !trialBannerDismissed && config?.trial?.enabled === true &&
+        (trialEntitlement?.trialEligibility === "eligible" || trialEntitlement?.trialEligibility === "needs_email_verification") && (
+          <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} className="glass rounded-2xl p-4 mb-5 border border-violet-500/25 bg-violet-500/5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="font-semibold text-white">{trialEntitlement.trialEligibility === "eligible" ? "Try Plus free for 2 days" : "Verify your email to unlock your free Plus trial"}</p>
+              <p className="text-slate-400 text-xs mt-1">No payment is needed to start the trial.</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button onClick={handleTrialStart} className="btn-primary px-4 py-2 text-sm">
+                {trialEntitlement.trialEligibility === "eligible" ? "Start free trial" : "Verify email"}
+              </button>
+              <button
+                aria-label="Dismiss trial offer"
+                onClick={() => {
+                  setTrialBannerDismissed(true);
+                  if (user) localStorage.setItem(`jk_trial_banner_dismissed:${user.uid}`, "true");
+                }}
+                className="text-slate-500 hover:text-white px-2 py-1"
+              >×</button>
+            </div>
+          </motion.div>
+        )}
 
       {/* Greeting + Syllabus, side by side */}
       <div className="mb-6 flex items-start justify-between gap-3 flex-wrap">

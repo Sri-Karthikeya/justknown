@@ -9,6 +9,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { type PlanType, type PlatformConfig, PLAN_LABELS } from "@/types";
 import { getPlatformConfig } from "@/lib/platform-config";
 import toast from "react-hot-toast";
+import { loadTrialEligibility, startTrialFlow, withAuthIntent, type ClientEntitlement, type TrialEligibility } from "@/lib/trial-client";
 
 const ALL_PLANS = [
   {
@@ -56,13 +57,18 @@ interface PlanCardProps {
   user: any;
   loading: boolean;
   upiConfigured: boolean;
+  trialEligibility: TrialEligibility | null;
+  trialActive: boolean;
+  trialExpiresAt: number | null;
+  now: number;
   router: ReturnType<typeof useRouter>;
   onSelect: (plan: (typeof ALL_PLANS)[0]) => void;
+  onStartTrial: () => void;
 }
 
 function PlanCard({
   plan, i, config, effectivePlan, storedPlanType,
-  user, loading, upiConfigured, router, onSelect,
+  user, loading, upiConfigured, trialEligibility, trialActive, trialExpiresAt, now, router, onSelect, onStartTrial,
 }: PlanCardProps) {
   const isCurrent         = effectivePlan === plan.id;
   const isPending         = storedPlanType === plan.id && storedPlanType !== effectivePlan;
@@ -70,6 +76,12 @@ function PlanCard({
   const isFree            = plan.id === "basic";
   const effectivelyDisabled = isDisabled && !isFree;
   const price             = planPrice(config, plan);
+  const trialAvailable = plan.id === "plus" && config?.trial?.enabled === true && !effectivelyDisabled;
+  const showTrialCta = trialAvailable && (!user || trialEligibility === "eligible" || trialEligibility === "needs_email_verification");
+  const trialRemaining = trialExpiresAt ? Math.max(0, trialExpiresAt - now) : 0;
+  const trialRemainingLabel = trialRemaining >= 24 * 60 * 60 * 1000
+    ? `${Math.floor(trialRemaining / (24 * 60 * 60 * 1000))}d ${Math.floor((trialRemaining % (24 * 60 * 60 * 1000)) / (60 * 60 * 1000))}h left`
+    : `${Math.floor(trialRemaining / (60 * 60 * 1000))}h ${Math.floor((trialRemaining % (60 * 60 * 1000)) / (60 * 1000))}m left`;
 
   return (
     <motion.div
@@ -132,6 +144,13 @@ function PlanCard({
       {/* ── CTA ── */}
       <button
         onClick={() => {
+          if (showTrialCta) {
+            if (!user) router.push(withAuthIntent("/register", "plus_trial", "/dashboard"));
+            else if (trialEligibility === "needs_email_verification") router.push(withAuthIntent("/verify-email", "plus_trial", "/dashboard"));
+            else onStartTrial();
+            return;
+          }
+          if (trialActive && plan.id === "plus") return;
           if (isCurrent || isPending || loading || effectivelyDisabled) return;
           if (!user) { router.push("/login?next=pricing"); return; }
           onSelect(plan);
@@ -149,14 +168,23 @@ function PlanCard({
             : "btn-ghost"
         }`}
       >
-        {isCurrent          ? "✓ Current Plan"
+        {trialActive && plan.id === "plus" ? `Trial active: ${trialRemainingLabel}`
+          : isCurrent          ? "✓ Current Plan"
           : isPending       ? "⏳ Pending"
           : effectivelyDisabled ? "Coming Soon"
+          : showTrialCta && trialEligibility === "needs_email_verification" ? "Verify email to start trial"
+          : showTrialCta ? "Start 2-day free trial"
           : upiConfigured   ? `Get ${plan.name} →`
           : "Enquire →"}
       </button>
 
-      {!user && !isCurrent && !effectivelyDisabled && (
+      {trialActive && plan.id === "plus" && (
+        <button onClick={() => onSelect(plan)} disabled={loading} className="btn-ghost w-full mt-2 py-2 text-xs">
+          Get Plus
+        </button>
+      )}
+
+      {!user && !showTrialCta && !isCurrent && !effectivelyDisabled && (
         <p className="mt-1.5 text-center text-[10px] text-slate-600">Login required</p>
       )}
     </motion.div>
@@ -170,8 +198,52 @@ export default function PricingPage() {
   const [config, setConfig]             = useState<PlatformConfig | null>(null);
   const [selectedPlan, setSelectedPlan] = useState<(typeof ALL_PLANS)[0] | null>(null);
   const [showModal, setShowModal]       = useState(false);
+  const [trialEntitlement, setTrialEntitlement] = useState<ClientEntitlement | null>(null);
+  const [now, setNow] = useState(Date.now());
 
   useEffect(() => { getPlatformConfig().then(setConfig); }, []);
+
+  useEffect(() => {
+    let active = true;
+    if (!user) { setTrialEntitlement(null); return; }
+    user.getIdToken().then(loadTrialEligibility).then((value) => {
+      if (active) setTrialEntitlement(value);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [user?.uid]);
+
+  useEffect(() => {
+    if (!trialEntitlement?.trial.active) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, [trialEntitlement?.trial.active]);
+
+  const handleStartTrial = async () => {
+    if (!user) {
+      router.push(withAuthIntent("/register", "plus_trial", "/dashboard"));
+      return;
+    }
+    try {
+      const token = await user.getIdToken();
+      let result = await startTrialFlow(token);
+      if (result.outcome === "needs_verification") {
+        router.push(withAuthIntent("/verify-email", "plus_trial", "/dashboard"));
+        return;
+      }
+      if (result.outcome === "confirm") {
+        if (!window.confirm(`Start your ${result.entitlement.trialHours}-hour Plus trial? No payment is needed.`)) return;
+        result = await startTrialFlow(token, { autoStart: true });
+      }
+      if (result.outcome === "started") toast.success("Your Plus trial has started.");
+      else if (result.outcome === "active") toast.success("Your Plus trial is active.");
+      else if (result.outcome === "used") toast("You have already used your free trial.");
+      else if (result.outcome === "already_plus") toast("Your account already has Plus access.");
+      else if (result.outcome === "error") toast.error(result.message);
+      setTrialEntitlement(await loadTrialEligibility(token));
+    } catch {
+      toast.error("Unable to start your trial right now.");
+    }
+  };
 
   const upiId         = process.env.NEXT_PUBLIC_UPI_ID ?? "";
   const upiConfigured = upiId.length > 5 && upiId !== "yourname@phonepe";
@@ -278,8 +350,13 @@ export default function PricingPage() {
             user={user}
             loading={loading}
             upiConfigured={upiConfigured}
+            trialEligibility={trialEntitlement?.trialEligibility ?? null}
+            trialActive={trialEntitlement?.trial.active ?? false}
+            trialExpiresAt={trialEntitlement?.trial.expiresAt ?? null}
+            now={now}
             router={router}
             onSelect={(p) => { setSelectedPlan({ ...p, price: planPrice(config, p) }); setShowModal(true); }}
+            onStartTrial={handleStartTrial}
           />
         ))}
       </div>

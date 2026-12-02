@@ -57,6 +57,23 @@ export interface UserPlan {
   paymentId?: string;
 }
 
+export interface UserTrial {
+  plan: "plus";
+  startedAt: number;
+  expiresAt: number;
+  claimId?: number;
+}
+
+export interface UserPaymentGrant {
+  plan: "plus";
+  source?: "payment";
+  paymentId?: number;
+  startsAt?: number;
+  startedAt?: number;
+  expiresAt: number | null;
+  revokedAt?: number | null;
+}
+
 export interface UserStreak {
   current: number;
   best: number;
@@ -75,6 +92,8 @@ status: "unactivated" | "activated" | "pending";
 export interface FullUser {
   profile: UserProfile;
   plan: UserPlan;
+  trial?: UserTrial;
+  grants?: Record<string, UserPaymentGrant>;
   streak: UserStreak;
   referral: UserReferral;
   presence?: UserPresence;
@@ -333,9 +352,31 @@ export function isPlanActive(plan: UserPlan): boolean {
   return Date.now() < plan.expiresAt;
 }
 
-export function getEffectivePlan(plan: UserPlan): PlanType {
-  if (!isPlanActive(plan)) return "free";
-  return plan.type;
+export function getEffectivePlan(
+  plan: UserPlan | null | undefined,
+  trial?: UserTrial | null,
+  grants?: Record<string, UserPaymentGrant> | null
+): PlanType {
+  let effectivePlan: PlanType =
+    plan && isPlanActive(plan) && ["free", "basic", "plus", "pro"].includes(plan.type)
+      ? plan.type
+      : "free";
+
+  const trialExpiresAt = Number(trial?.expiresAt);
+  if (trial?.plan === "plus" && Number.isFinite(trialExpiresAt) && Date.now() < trialExpiresAt) {
+    effectivePlan = PLAN_HIERARCHY.plus > PLAN_HIERARCHY[effectivePlan] ? "plus" : effectivePlan;
+  }
+
+  for (const grant of Object.values(grants ?? {})) {
+    if (!grant || grant.plan !== "plus" || grant.revokedAt != null) continue;
+    const startsAt = Number(grant.startsAt ?? grant.startedAt ?? 0);
+    const expiresAt = grant.expiresAt === null ? null : Number(grant.expiresAt);
+    if (!Number.isFinite(startsAt) || startsAt > Date.now()) continue;
+    if (expiresAt !== null && (!Number.isFinite(expiresAt) || Date.now() >= expiresAt)) continue;
+    effectivePlan = PLAN_HIERARCHY.plus > PLAN_HIERARCHY[effectivePlan] ? "plus" : effectivePlan;
+  }
+
+  return effectivePlan;
 }
 
 // Collapses a PlanType into which schedule tier it should use for
