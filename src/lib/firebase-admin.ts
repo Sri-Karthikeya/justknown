@@ -30,8 +30,8 @@ initAdmin();
 export { adminAuth, adminDb };
 
 // Verify Firebase ID token from request
-export async function verifyIdToken(token: string) {
-  return adminAuth.verifyIdToken(token);
+export async function verifyIdToken(token: string, checkRevoked = false) {
+  return adminAuth.verifyIdToken(token, checkRevoked);
 }
 
 // Get token from Authorization header

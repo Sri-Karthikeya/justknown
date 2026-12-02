@@ -15,9 +15,6 @@ build/
 .env.test.local
 .env.production.local
 
-# Drizzle migrations output
-drizzle/
-
 # Misc
 .DS_Store
 *.pem

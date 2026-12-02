@@ -261,6 +261,7 @@ export interface PlatformConfig {
     streak_tracking: boolean;
     performance_analytics: boolean;
     email_notifications: boolean;
+    learning_paths?: boolean;
   };
   // Pricing
   pricing: {
@@ -276,6 +277,10 @@ export interface PlatformConfig {
     students: number;
     tests: number;
     logins: number;
+  };
+  trial?: {
+    enabled: boolean;
+    hours: number;
   };
 }
 

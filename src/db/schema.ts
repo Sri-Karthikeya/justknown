@@ -282,6 +282,38 @@ export const syllabusTopics = pgTable(
   })
 );
 
+// ---- TABLES: PLUS TRIAL FOUNDATION ----
+// Trial claims survive account deletion to prevent repeat trials by email.
+export const trialClaims = pgTable(
+  "trial_claims",
+  {
+    id: serial("id").primaryKey(),
+    uid: varchar("uid", { length: 100 }).notNull(),
+    emailHash: varchar("email_hash", { length: 64 }).notNull(),
+    plan: varchar("plan", { length: 20 }).notNull().default("plus"),
+    startedAt: timestamp("started_at").notNull().defaultNow(),
+    expiresAt: timestamp("expires_at").notNull(),
+    ipHash: varchar("ip_hash", { length: 64 }),
+    firebaseSyncedAt: timestamp("firebase_synced_at"),
+  },
+  (t) => ({
+    uidUq: uniqueIndex("trial_claims_uid_uidx").on(t.uid),
+    emailUq: uniqueIndex("trial_claims_email_uidx").on(t.emailHash),
+  })
+);
+
+export const rateLimits = pgTable(
+  "rate_limits",
+  {
+    key: varchar("key", { length: 200 }).notNull(),
+    windowStart: timestamp("window_start").notNull(),
+    count: integer("count").notNull().default(0),
+  },
+  (t) => ({
+    pk: primaryKey({ columns: [t.key, t.windowStart] }),
+  })
+);
+
 // ---- TABLE 12: INFO_PAGES ----
 export const infoPages = pgTable(
   "info_pages",
