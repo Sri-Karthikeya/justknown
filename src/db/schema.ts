@@ -37,6 +37,7 @@ export const tests = pgTable(
     title: varchar("title", { length: 200 }).notNull(),
     branchId: varchar("branch_id", { length: 10 }).references(() => branches.id),
     subjectId: integer("subject_id").references(() => subjects.id),
+    chapterId: integer("chapter_id").references(() => syllabusChapters.id, { onDelete: "set null" }),
     testType: varchar("test_type", { length: 30 }).notNull(),
     difficulty: varchar("difficulty", { length: 10 }).default("mixed"),
     totalQuestions: integer("total_questions").notNull(),
@@ -49,6 +50,7 @@ export const tests = pgTable(
   (t) => ({
     branchIdx: index("idx_tests_branch").on(t.branchId),
     typeIdx: index("idx_tests_type").on(t.testType),
+    chapterIdx: index("idx_tests_chapter").on(t.chapterId),
   })
 );
 
@@ -283,6 +285,107 @@ export const syllabusTopics = pgTable(
   })
 );
 
+// ---- TABLES: LEARNING PATHS ----
+export const learningPaths = pgTable(
+  "learning_paths",
+  {
+    id: serial("id").primaryKey(),
+    chapterId: integer("chapter_id")
+      .references(() => syllabusChapters.id, { onDelete: "restrict" })
+      .notNull(),
+    topicId: integer("topic_id").references(() => syllabusTopics.id, { onDelete: "restrict" }),
+    position: integer("position").notNull().default(1),
+    title: varchar("title", { length: 200 }).notNull(),
+    summary: text("summary"),
+    estMinutes: integer("est_minutes").notNull().default(0),
+    bodyMd: text("body_md").notNull().default(""),
+    keyPoints: jsonb("key_points").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    videoId: varchar("video_id", { length: 11 }),
+    videoTitle: varchar("video_title", { length: 200 }),
+    videoChannel: varchar("video_channel", { length: 120 }),
+    videoMinutes: integer("video_minutes"),
+    videoLanguage: varchar("video_language", { length: 20 }),
+    videoStartSeconds: integer("video_start_seconds"),
+    status: varchar("status", { length: 12 }).notNull().default("draft"),
+    isFreePreview: boolean("is_free_preview").notNull().default(false),
+    minQuizPercent: integer("min_quiz_percent").notNull().default(0),
+    version: integer("version").notNull().default(1),
+    createdAt: timestamp("created_at").defaultNow(),
+    updatedAt: timestamp("updated_at").defaultNow(),
+  },
+  (t) => ({
+    chapterIdx: index("idx_lp_chapter").on(t.chapterId, t.position),
+    singleChapterUq: uniqueIndex("lp_chapter_single_uidx").on(t.chapterId).where(sql`${t.topicId} IS NULL`),
+    chapterTopicUq: uniqueIndex("lp_chapter_topic_uidx").on(t.chapterId, t.topicId).where(sql`${t.topicId} IS NOT NULL`),
+  })
+);
+
+export const learningPathQuestions = pgTable(
+  "learning_path_questions",
+  {
+    id: serial("id").primaryKey(),
+    pathId: integer("path_id")
+      .references(() => learningPaths.id, { onDelete: "cascade" })
+      .notNull(),
+    position: integer("position").notNull(),
+    questionText: text("question_text").notNull(),
+    optionA: text("option_a").notNull(),
+    optionB: text("option_b").notNull(),
+    optionC: text("option_c").notNull(),
+    optionD: text("option_d").notNull(),
+    correctOption: varchar("correct_option", { length: 1 }).notNull(),
+    solution: text("solution"),
+    isActive: boolean("is_active").notNull().default(true),
+  },
+  (t) => ({
+    pathPositionUq: uniqueIndex("lpq_path_position_uidx").on(t.pathId, t.position),
+  })
+);
+
+export const learningPathProgress = pgTable(
+  "learning_path_progress",
+  {
+    uid: varchar("uid", { length: 100 }).notNull(),
+    pathId: integer("path_id")
+      .references(() => learningPaths.id, { onDelete: "cascade" })
+      .notNull(),
+    chapterId: integer("chapter_id").notNull(),
+    quizAttempts: integer("quiz_attempts").notNull().default(0),
+    bestScore: integer("best_score"),
+    bestTotal: integer("best_total"),
+    completedAt: timestamp("completed_at"),
+    completedVersion: integer("completed_version"),
+    startedAt: timestamp("started_at").defaultNow(),
+    lastActivityAt: timestamp("last_activity_at").defaultNow(),
+  },
+  (t) => ({
+    pk: primaryKey({ columns: [t.uid, t.pathId] }),
+    userChapterIdx: index("idx_lpp_uid_chapter").on(t.uid, t.chapterId),
+  })
+);
+
+export const learningQuizAttempts = pgTable(
+  "learning_quiz_attempts",
+  {
+    id: varchar("id", { length: 36 }).primaryKey(),
+    uid: varchar("uid", { length: 100 }).notNull(),
+    pathId: integer("path_id")
+      .references(() => learningPaths.id, { onDelete: "cascade" })
+      .notNull(),
+    pathVersion: integer("path_version").notNull(),
+    questionIds: jsonb("question_ids").$type<number[]>().notNull(),
+    startedAt: timestamp("started_at").notNull().defaultNow(),
+    expiresAt: timestamp("expires_at").notNull(),
+    submittedAt: timestamp("submitted_at"),
+    score: integer("score"),
+    total: integer("total"),
+    answers: jsonb("answers").$type<Record<string, string>>(),
+  },
+  (t) => ({
+    userPathIdx: index("idx_lqa_uid_path").on(t.uid, t.pathId),
+  })
+);
+
 // ---- TABLES: PLUS TRIAL FOUNDATION ----
 // Trial claims survive account deletion to prevent repeat trials by email.
 export const trialClaims = pgTable(
@@ -427,6 +530,7 @@ export const testsRelations = relations(tests, ({ many, one }) => ({
   planAccess: many(testPlanAccess),
   branch: one(branches, { fields: [tests.branchId], references: [branches.id] }),
   subject: one(subjects, { fields: [tests.subjectId], references: [subjects.id] }),
+  chapter: one(syllabusChapters, { fields: [tests.chapterId], references: [syllabusChapters.id] }),
 }));
 
 export const questionsRelations = relations(questions, ({ one }) => ({
@@ -442,8 +546,31 @@ export const subjectsRelations = relations(subjects, ({ one, many }) => ({
 export const syllabusChaptersRelations = relations(syllabusChapters, ({ one, many }) => ({
   subject: one(subjects, { fields: [syllabusChapters.subjectId], references: [subjects.id] }),
   topics: many(syllabusTopics),
+  learningPaths: many(learningPaths),
+  tests: many(tests),
 }));
 
-export const syllabusTopicsRelations = relations(syllabusTopics, ({ one }) => ({
+export const syllabusTopicsRelations = relations(syllabusTopics, ({ one, many }) => ({
   chapter: one(syllabusChapters, { fields: [syllabusTopics.chapterId], references: [syllabusChapters.id] }),
+  learningPaths: many(learningPaths),
+}));
+
+export const learningPathsRelations = relations(learningPaths, ({ one, many }) => ({
+  chapter: one(syllabusChapters, { fields: [learningPaths.chapterId], references: [syllabusChapters.id] }),
+  topic: one(syllabusTopics, { fields: [learningPaths.topicId], references: [syllabusTopics.id] }),
+  questions: many(learningPathQuestions),
+  progress: many(learningPathProgress),
+  attempts: many(learningQuizAttempts),
+}));
+
+export const learningPathQuestionsRelations = relations(learningPathQuestions, ({ one }) => ({
+  path: one(learningPaths, { fields: [learningPathQuestions.pathId], references: [learningPaths.id] }),
+}));
+
+export const learningPathProgressRelations = relations(learningPathProgress, ({ one }) => ({
+  path: one(learningPaths, { fields: [learningPathProgress.pathId], references: [learningPaths.id] }),
+}));
+
+export const learningQuizAttemptsRelations = relations(learningQuizAttempts, ({ one }) => ({
+  path: one(learningPaths, { fields: [learningQuizAttempts.pathId], references: [learningPaths.id] }),
 }));
