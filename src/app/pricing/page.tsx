@@ -1,7 +1,7 @@
 "use client";
-import { type ReactNode, useState, useEffect, useRef } from "react";
+import { type ReactNode, useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { X, Upload, AlertTriangle, Copy, Clock } from "lucide-react";
+import { Copy, Clock } from "lucide-react";
 import { useRouter } from "next/navigation";
 import BrandLogo from "@/components/BrandLogo";
 import DashboardLayout from "@/components/layout/DashboardLayout";
@@ -10,6 +10,7 @@ import { type PlanType, type PlatformConfig, PLAN_LABELS } from "@/types";
 import { getPlatformConfig } from "@/lib/platform-config";
 import toast from "react-hot-toast";
 import { loadTrialEligibility, startTrialFlow, withAuthIntent, type ClientEntitlement, type TrialEligibility } from "@/lib/trial-client";
+import PaymentModal from "@/components/PaymentModal";
 
 const ALL_PLANS = [
   {
@@ -18,7 +19,7 @@ const ALL_PLANS = [
     tagline: "For regular prep: tests, the daily test and your streak.",
   },
   {
-    id: "plus" as PlanType, name: "Plus", price: 149, duration: "1 Year",
+    id: "plus" as PlanType, name: "Plus", price: 149, duration: "One-time payment. Lifetime access.",
     color: "from-blue-700 to-blue-600", popular: true, war: false,
     tagline: "For daily study: full tests, solutions and a guided study path.",
   },
@@ -151,8 +152,9 @@ function PlanCard({
             return;
           }
           if (trialActive && plan.id === "plus") return;
-          if (isCurrent || isPending || loading || effectivelyDisabled) return;
-          if (!user) { router.push("/login?next=pricing"); return; }
+          if (isCurrent || isPending || loading || effectivelyDisabled || plan.id !== "plus") return;
+          if (!user) { router.push("/login?intent=plus_pay&next=/pricing"); return; }
+          if (!user.emailVerified) { router.push("/verify-email?intent=plus_pay&next=/pricing"); return; }
           onSelect(plan);
         }}
         disabled={isCurrent || isPending || loading || effectivelyDisabled}
@@ -200,8 +202,12 @@ export default function PricingPage() {
   const [showModal, setShowModal]       = useState(false);
   const [trialEntitlement, setTrialEntitlement] = useState<ClientEntitlement | null>(null);
   const [now, setNow] = useState(Date.now());
+  const [upiConfigured, setUpiConfigured] = useState(false);
 
-  useEffect(() => { getPlatformConfig().then(setConfig); }, []);
+  useEffect(() => {
+    getPlatformConfig().then(setConfig);
+    fetch("/api/payments/availability", { cache: "no-store" }).then((response) => response.json()).then((data) => setUpiConfigured(data.available === true)).catch(() => setUpiConfigured(false));
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -245,8 +251,6 @@ export default function PricingPage() {
     }
   };
 
-  const upiId         = process.env.NEXT_PUBLIC_UPI_ID ?? "";
-  const upiConfigured = upiId.length > 5 && upiId !== "yourname@phonepe";
   const Shell         = user ? DashboardLayout : PublicPricingLayout;
   const hasPendingPlan = storedPlanType && storedPlanType !== effectivePlan;
 
@@ -355,7 +359,7 @@ export default function PricingPage() {
             trialExpiresAt={trialEntitlement?.trial.expiresAt ?? null}
             now={now}
             router={router}
-            onSelect={(p) => { setSelectedPlan({ ...p, price: planPrice(config, p) }); setShowModal(true); }}
+            onSelect={(p) => { if (p.id === "plus") { setSelectedPlan({ ...p, price: planPrice(config, p) }); setShowModal(true); } }}
             onStartTrial={handleStartTrial}
           />
         ))}
@@ -372,9 +376,6 @@ export default function PricingPage() {
       <AnimatePresence>
         {showModal && selectedPlan && (
           <PaymentModal
-            plan={selectedPlan}
-            upiConfigured={upiConfigured}
-            upiId={upiId}
             onClose={() => { setShowModal(false); setSelectedPlan(null); }}
           />
         )}
@@ -384,208 +385,3 @@ export default function PricingPage() {
 }
 
 // ── Payment Modal (unchanged logic) ──────────────────────────────────────
-interface PaymentModalProps {
-  plan: (typeof ALL_PLANS)[0];
-  upiConfigured: boolean;
-  upiId: string;
-  onClose: () => void;
-}
-
-function PaymentModal({ plan, upiConfigured, upiId, onClose }: PaymentModalProps) {
-  const { user, getIdToken } = useAuth();
-  const [step, setStep]           = useState<"info" | "qr" | "verify" | "done">(upiConfigured ? "qr" : "info");
-  const [txnId, setTxnId]         = useState("");
-  const [screenshot, setScreenshot] = useState<File | null>(null);
-  const [screenshotPreview, setScreenshotPreview] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
-
-  // Build/revoke an object URL for the screenshot preview so students can
-  // confirm they attached the right image before submitting — previously
-  // there was no way to check besides the filename text.
-  useEffect(() => {
-    if (!screenshot) { setScreenshotPreview(null); return; }
-    const url = URL.createObjectURL(screenshot);
-    setScreenshotPreview(url);
-    return () => URL.revokeObjectURL(url);
-  }, [screenshot]);
-
-  const upiName = process.env.NEXT_PUBLIC_UPI_NAME ?? "JustKnown";
-  const upiLink = `upi://pay?pa=${upiId}&pn=${encodeURIComponent(upiName)}&am=${plan.price}&cu=INR&tn=JK_${plan.id.toUpperCase()}`;
-  const qrUrl   = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(upiLink)}&bgcolor=ffffff&color=0A1628&margin=12`;
-
-  const submit = async () => {
-    if (txnId.trim().length < 6) { toast.error("Enter a valid transaction ID"); return; }
-    setSubmitting(true);
-    try {
-      const token = await getIdToken();
-      const fd = new FormData();
-      fd.append("planType", plan.id);
-      fd.append("amount", String(plan.price));
-      fd.append("upiTxnId", txnId.trim().toUpperCase());
-      fd.append("email", user?.email ?? "");
-      if (screenshot) fd.append("screenshot", screenshot);
-      const res  = await fetch("/api/payments", { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: fd });
-      const data = await res.json();
-      if (data.success) setStep("done");
-      else toast.error(data.error ?? "Submission failed. Try again.");
-    } catch {
-      toast.error("Network error. Please try again.");
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  return (
-    <motion.div
-      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-      className="fixed inset-0 z-[200] flex items-center justify-center bg-navy-950/95 backdrop-blur-md p-4"
-      onClick={e => { if (e.target === e.currentTarget) onClose(); }}
-    >
-      <motion.div
-        initial={{ scale: 0.92, y: 20, opacity: 0 }}
-        animate={{ scale: 1, y: 0, opacity: 1 }}
-        exit={{ scale: 0.92, y: 20, opacity: 0 }}
-        className="glass rounded-3xl p-6 w-full max-w-sm relative"
-      >
-        <button onClick={onClose} className="absolute top-4 right-4 text-slate-500 hover:text-white">
-          <X className="w-5 h-5" />
-        </button>
-
-        {/* NOT CONFIGURED */}
-        {step === "info" && (
-          <div className="text-center py-2">
-            <div className="w-14 h-14 rounded-2xl bg-yellow-900/30 border border-yellow-700/40 flex items-center justify-center mx-auto mb-4">
-              <Clock className="w-7 h-7 text-yellow-400" />
-            </div>
-            <h3 className="font-heading font-bold text-xl text-white mb-1">{plan.name} — ₹{plan.price}</h3>
-            <p className="text-slate-500 text-xs mb-5">{plan.duration}</p>
-            <div className="bg-yellow-900/20 border border-yellow-700/30 rounded-2xl px-4 py-4 mb-6 text-left">
-              <p className="text-yellow-300 font-semibold text-sm mb-1.5">⚙️ Payment Setup In Progress</p>
-              <p className="text-yellow-400/80 text-xs leading-relaxed">
-                Our UPI QR will be live soon. Contact us and we'll activate your plan manually within 2 hours after you send the payment proof.
-              </p>
-            </div>
-            <a
-              href={`mailto:justforknowingjk@gmail.com?subject=Plan Activation - ${plan.name}&body=Hi JustKnown team,%0D%0A%0D%0AI want to activate the ${plan.name} (₹${plan.price}) plan.%0D%0A%0D%0AEmail: ${user?.email ?? ""}%0D%0AName: ${user?.displayName ?? ""}%0D%0A%0D%0APlease share payment details. Thank you!`}
-              className="btn-primary w-full py-3 block text-center text-sm font-semibold"
-            >
-              📧 Email Us for Activation
-            </a>
-          </div>
-        )}
-
-        {/* QR CODE */}
-        {step === "qr" && (
-          <>
-            <div className="flex items-center gap-3 mb-5">
-              <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${plan.color} flex items-center justify-center flex-shrink-0`}>
-                <BrandLogo className="w-5 h-5 text-white" />
-              </div>
-              <div>
-                <h3 className="font-heading font-bold text-lg text-white leading-tight">Pay ₹{plan.price}</h3>
-                <p className="text-slate-400 text-xs">{plan.name} · {plan.duration}</p>
-              </div>
-            </div>
-            <div className="bg-white rounded-2xl p-3 w-fit mx-auto mb-3 shadow-lg">
-              <img src={qrUrl} alt="UPI QR" className="w-48 h-48 block" />
-            </div>
-            <p className="text-center text-slate-400 text-xs mb-0.5">Scan with PhonePe / GPay / Paytm</p>
-            <p className="text-center text-electric font-mono text-sm font-bold mb-5">{upiId}</p>
-            <a href={upiLink} className="btn-primary w-full py-3 text-center block font-semibold mb-3">
-              📱 Open UPI App Directly →
-            </a>
-            <button onClick={() => setStep("verify")} className="btn-ghost w-full py-2.5 text-sm">
-              ✅ I've Paid — Submit Details
-            </button>
-          </>
-        )}
-
-        {/* VERIFY */}
-        {step === "verify" && (
-          <>
-            <h3 className="font-heading font-bold text-xl text-white mb-1">Confirm Payment</h3>
-            <p className="text-slate-400 text-xs mb-5">Enter the transaction ID from your UPI app.</p>
-            <div className="space-y-4">
-              <div>
-                <label className="text-sm text-slate-400 mb-1.5 block">
-                  Transaction ID <span className="text-red-400">*</span>
-                </label>
-                <input
-                  value={txnId}
-                  onChange={e => setTxnId(e.target.value.toUpperCase())}
-                  className="input-dark font-mono tracking-widest"
-                  placeholder="E.g. 428900000000"
-                  maxLength={30}
-                  autoFocus
-                />
-              </div>
-              <div>
-                <label className="text-sm text-slate-400 mb-1.5 block">
-                  Screenshot <span className="text-slate-600">(recommended)</span>
-                </label>
-                {screenshotPreview ? (
-                  <div className="relative rounded-xl overflow-hidden border border-green-700/40">
-                    <img src={screenshotPreview} alt="Payment screenshot preview" className="w-full max-h-48 object-contain bg-navy-900" />
-                    <button
-                      onClick={() => { setScreenshot(null); if (fileRef.current) fileRef.current.value = ""; }}
-                      className="absolute top-2 right-2 w-7 h-7 rounded-full bg-navy-950/80 border border-navy-700 flex items-center justify-center text-slate-300 hover:text-red-400 hover:border-red-700/50 transition-colors"
-                      aria-label="Remove screenshot"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                    <div className="absolute bottom-0 inset-x-0 bg-navy-950/80 px-2.5 py-1 text-[11px] text-green-400 truncate">
-                      ✓ {screenshot?.name}
-                    </div>
-                  </div>
-                ) : (
-                  <button
-                    onClick={() => fileRef.current?.click()}
-                    className="btn-ghost w-full py-2.5 text-sm flex items-center justify-center gap-2"
-                  >
-                    <Upload className="w-4 h-4" />
-                    Upload Screenshot
-                  </button>
-                )}
-                <input ref={fileRef} type="file" accept="image/*" className="hidden"
-                  onChange={e => setScreenshot(e.target.files?.[0] ?? null)} />
-              </div>
-              <div className="flex items-start gap-2 bg-amber-900/20 border border-amber-700/30 rounded-xl px-3 py-2.5">
-                <AlertTriangle className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
-                <p className="text-amber-400/90 text-xs">
-                  Plan activates within <strong>2 hours</strong> of admin verification.
-                </p>
-              </div>
-              <button
-                onClick={submit}
-                disabled={submitting || txnId.trim().length < 6}
-                className="btn-primary w-full py-3 flex items-center justify-center gap-2 font-semibold disabled:opacity-40"
-              >
-                {submitting
-                  ? <><span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> Submitting...</>
-                  : "Submit Payment →"}
-              </button>
-              <button onClick={() => setStep("qr")} className="text-slate-600 text-xs w-full text-center hover:text-white transition-colors">
-                ← Back to QR
-              </button>
-            </div>
-          </>
-        )}
-
-        {/* DONE */}
-        {step === "done" && (
-          <div className="text-center py-6">
-            <div className="text-6xl mb-4">🎉</div>
-            <h3 className="font-heading font-bold text-2xl text-white mb-2">Submitted!</h3>
-            <p className="text-slate-400 text-sm mb-1">
-              Your <span className="text-electric font-semibold">{plan.name}</span> will be activated within{" "}
-              <strong className="text-white">2 hours</strong>.
-            </p>
-            <p className="text-slate-500 text-xs mb-6">Check your dashboard. Any issues? WhatsApp us.</p>
-            <button onClick={onClose} className="btn-primary px-8 py-3">Back to Dashboard</button>
-          </div>
-        )}
-      </motion.div>
-    </motion.div>
-  );
-}

@@ -18,7 +18,7 @@ Last updated: June 10, 2026 · Effective from: June 10, 2026`,
     title: 'Information We Collect',
     items: [
       { sub: 'Account Information', text: 'When you register, we collect your name, email address, and optionally your mobile number and college name. This is used to create and manage your JustKnown account.' },
-      { sub: 'Payment Information', text: 'For paid plans, we collect your UPI Transaction ID and a screenshot of your payment. We do not store debit/credit card numbers or banking credentials. Payments are manually verified by our admin team.' },
+      { sub: 'Payment Information', text: 'For paid plans, we store your expected payment amount, payment reference, and screenshot. Screenshots are stored in a private bucket, processed by automated amount recognition on our server, and reviewed only by the owner. OCR reads the amount only and does not prove that a payment reached our bank.' },
       { sub: 'Usage Data', text: 'We collect data about your interactions — tests attempted, scores, topics accessed, time spent, and streak counts. This helps us personalise your experience.' },
       { sub: 'Authentication Data', text: 'We use Firebase Authentication for logins. Firebase may collect IP addresses and device identifiers. We do not have direct access to your password — it is handled securely by Firebase.' },
       { sub: 'Communications', text: 'If you contact us via WhatsApp, Telegram, or email, we retain those messages to provide support and resolve disputes.' },
@@ -29,7 +29,7 @@ Last updated: June 10, 2026 · Effective from: June 10, 2026`,
     title: 'How We Use Your Information',
     items: [
       { sub: 'Service Delivery', text: 'To provide access to mock tests, previous papers, notes, formula sheets, rank predictor, and all features included in your plan.' },
-      { sub: 'Payment Verification', text: 'To manually verify UPI payments and activate the correct plan on your account.' },
+      { sub: 'Payment Verification', text: 'To compare payment screenshots with the expected amount and help the owner review UPI payments.' },
       { sub: 'Personalisation', text: 'To track your test history, display performance analytics, suggest weak topics, and generate rank predictions.' },
       { sub: 'Communication', text: 'To send account updates, plan expiry reminders, new content notifications, and support responses via WhatsApp or email.' },
       { sub: 'Platform Improvement', text: 'To analyse aggregate usage data, fix bugs, improve test quality, and develop new features.' },
@@ -45,7 +45,7 @@ We retain your data as long as your account is active. If you request account de
 
 To prevent repeat free-trial claims, we retain an HMAC hash of your normalized email and an HMAC hash of your IP address in a trial-claim record after account deletion; raw email and IP addresses are not stored in that record.
 
-Payment records (UPI transaction IDs and screenshots) are retained for a minimum of 2 years for financial compliance.`,
+Payment records are retained for financial and support needs. Payment screenshots are stored privately and deleted after 180 days for approved or revoked payments.`,
   },
   {
     id: 'sharing',
@@ -54,7 +54,7 @@ Payment records (UPI transaction IDs and screenshots) are retained for a minimum
 
 We may share your data only in these limited circumstances:
 
-— Service Providers: With Firebase (Google LLC) for authentication and NeonDB for data storage, solely to operate the platform.
+— Service Providers: With Firebase (Google LLC) for authentication, NeonDB for database storage, and Supabase for private payment-proof storage, solely to operate the platform.
 — Legal Requirements: If required by Indian law, court order, or government authority.
 — Safety: To protect the safety, rights, or property of JustKnown, our users, or the public.
 — Business Transfer: In the event of a merger or acquisition, with prior notice to you.

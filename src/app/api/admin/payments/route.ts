@@ -1,145 +1,65 @@
-import { NextRequest, NextResponse } from "next/server";
-import { verifyIdToken, extractToken, isAdmin, adminDb, activatePlan } from "@/lib/firebase-admin";
+import { NextRequest } from "next/server";
+import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
+import { payments } from "@/db/schema";
 import { db } from "@/lib/db";
-import { payments, adminLogs } from "@/db/schema";
-import { eq } from "drizzle-orm";
-import { Resend } from "resend";
+import { apiError, apiOk } from "@/lib/api-errors";
+import { authorizePaymentAdmin, logPaymentAdmin } from "@/lib/payment-admin";
+import { createPaymentGrant } from "@/lib/grants";
+import { adminDb } from "@/lib/firebase-admin";
 
-const PLAN_DISPLAY_NAMES: Record<string, string> = {
-  "basic": "Basic",
-  "plus": "Plus",
-  "pro": "Pro",
-};
+export const dynamic = "force-dynamic";
+const legacyStatuses = ["pending", "verified", "rejected"];
 
-// Every paid plan grants exactly 1 year of access from the moment it's verified.
-const PLAN_DURATION_DAYS = 365;
-
-async function shouldSendPaymentEmails() {
-  if (!process.env.RESEND_API_KEY) return false;
-  const snap = await adminDb.ref("platform_config/features/email_notifications").get();
-  return snap.exists() ? snap.val() === true : false;
-}
-
-// POST /api/admin/payments/verify
-export async function POST(req: NextRequest) {
-  try {
-    const adminSecret = req.headers.get("x-admin-secret");
-    const isSecretValid = adminSecret === process.env.ADMIN_SECRET;
-
-    // Also allow Firebase admin auth
-    let adminUid = "admin_panel";
-    if (!isSecretValid) {
-      const token = extractToken(req.headers.get("authorization"));
-      if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-      const decoded = await verifyIdToken(token);
-      const adminCheck = await isAdmin(decoded.uid);
-      if (!adminCheck) return NextResponse.json({ error: "Admin only" }, { status: 403 });
-      adminUid = decoded.uid;
-    }
-
-    const { paymentId, action, adminNote } = await req.json();
-    if (!paymentId || !action) return NextResponse.json({ error: "Missing fields" }, { status: 400 });
-    if (!["verify", "reject"].includes(action)) return NextResponse.json({ error: "Invalid action" }, { status: 400 });
-
-    // Get payment record
-    const [payment] = await db.select().from(payments).where(eq(payments.id, paymentId)).limit(1);
-    if (!payment) return NextResponse.json({ error: "Payment not found" }, { status: 404 });
-    if (payment.status !== "pending") return NextResponse.json({ error: "Payment already processed" }, { status: 409 });
-
-    if (action === "verify") {
-      // Activate plan — 1 year from verification (previously this passed
-      // `null`, which activatePlan() treats as a lifetime grant all the way
-      // to 2099; every paid plan now genuinely expires after 1 year).
-      await activatePlan(payment.uid, payment.planType, PLAN_DURATION_DAYS, String(payment.id));
-      const planName = PLAN_DISPLAY_NAMES[payment.planType] || payment.planType;
-
-      // Update payment record
-      await db.update(payments).set({
-        status: "verified",
-        verifiedAt: new Date(),
-        verifiedBy: adminUid,
-      }).where(eq(payments.id, paymentId));
-
-      // Send email
-      try {
-        if (await shouldSendPaymentEmails()) {
-          const resend = new Resend(process.env.RESEND_API_KEY!);
-          await resend.emails.send({
-            from: process.env.RESEND_FROM_EMAIL || "noreply@justknown.in",
-            to: payment.email,
-            subject: `✅ JustKnown — Your ${planName} plan is now active!`,
-            html: `
-              <div style="font-family: sans-serif; max-width: 500px; margin: 0 auto; padding: 20px;">
-                <h2 style="color: #D9730D;">🎓 Plan Activated Successfully!</h2>
-                <p>Hi! Your <strong>${planName}</strong> plan on JustKnown is now active.</p>
-                <p>Amount paid: <strong>₹${payment.amount}</strong></p>
-                <p>Valid for: <strong>1 year from today</strong></p>
-                <a href="${process.env.NEXT_PUBLIC_APP_URL}/dashboard" 
-                   style="display: inline-block; background: #D9730D; color: white; padding: 12px 24px; border-radius: 8px; text-decoration: none; margin-top: 16px;">
-                  Start Preparing →
-                </a>
-                <p style="color: #666; font-size: 12px; margin-top: 20px;">JustKnown · ECET 2027 Preparation Platform</p>
-              </div>
-            `,
-          });
-        }
-      } catch (emailErr) {
-        console.error("Email failed:", emailErr);
-      }
-    } else {
-      // Reject
-      await db.update(payments).set({
-        status: "rejected",
-        verifiedAt: new Date(),
-        verifiedBy: adminUid,
-      }).where(eq(payments.id, paymentId));
-
-      // Notify user
-      await adminDb.ref(`2027users/${payment.uid}/notifications`).push({
-        type: "payment_rejected",
-        message: "Your payment was rejected. Contact support with your transaction ID.",
-        createdAt: Date.now(),
-        read: false,
-      });
-    }
-
-    // Log admin action
-    await db.insert(adminLogs).values({
-      adminUid,
-      action: `payment_${action}`,
-      targetUid: payment.uid,
-      metadata: JSON.stringify({ paymentId, planType: payment.planType, amount: payment.amount, adminNote }),
-    });
-
-    return NextResponse.json({ success: true });
-  } catch (err) {
-    console.error("/api/admin/payments/verify:", err);
-    return NextResponse.json({ error: "Internal error" }, { status: 500 });
-  }
-}
-
-// GET /api/admin/payments - list payments for admin
 export async function GET(req: NextRequest) {
+  const auth = await authorizePaymentAdmin(req);
+  if (!auth.ok) return auth.response;
+  const query = new URL(req.url).searchParams;
+  const category = query.get("category") || (query.get("status") ? "legacy" : "urgent_review");
+  const limit = Math.min(100, Math.max(1, Number(query.get("limit") || 25)));
+  const cursor = query.get("cursor");
+  const email = query.get("q")?.trim();
+  const statuses: Record<string, string[]> = { under_review: ["under_review"], urgent_review: ["urgent_review"], approved: ["approved"], revoked: ["revoked"], legacy: legacyStatuses, all: ["under_review", "urgent_review", "approved", "revoked", ...legacyStatuses] };
+  if (!statuses[category] || !Number.isInteger(limit) || (cursor && !/^\d+$/.test(cursor))) return apiError(400, "invalid_input", "Invalid payment filters.");
   try {
-    const adminSecret = req.headers.get("x-admin-secret");
-    if (adminSecret !== process.env.ADMIN_SECRET) {
-      const token = extractToken(req.headers.get("authorization"));
-      if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-      const decoded = await verifyIdToken(token);
-      if (!(await isAdmin(decoded.uid))) return NextResponse.json({ error: "Admin only" }, { status: 403 });
+    if (query.get("status")) {
+      const legacyStatus = query.get("status")!;
+      if (!legacyStatuses.includes(legacyStatus)) return apiError(400, "invalid_input", "Invalid legacy payment status.");
+      const legacyRows = await db.select().from(payments).where(eq(payments.status, legacyStatus)).orderBy(payments.submittedAt).limit(limit);
+      return apiOk({ payments: legacyRows });
     }
+    const where = [inArray(payments.status, statuses[category])];
+    if (cursor) where.push(lt(payments.id, Number(cursor)));
+    if (email) where.push(sql`lower(${payments.email}) = lower(${email})`);
+    const rows = await db.select().from(payments).where(and(...where)).orderBy(desc(payments.submittedAt), desc(payments.id)).limit(limit + 1);
+    const hasMore = rows.length > limit;
+    const page = rows.slice(0, limit);
+    const items = await Promise.all(page.map(async (row) => {
+      const snap = await adminDb.ref(`2027users/${row.uid}/profile`).get().catch(() => null);
+      const profile = snap?.exists() ? snap.val() : {};
+      const legacy = legacyStatuses.includes(row.status ?? "");
+      return { id: row.id, category: row.status, status: row.status, legacy, reference: row.reference, plan: row.planType, expectedAmount: row.amount, ocr: { status: row.ocrStatus, amount: row.ocrAmountPaise == null ? null : row.ocrAmountPaise / 100, candidates: row.ocrCandidates ?? [], confidence: row.ocrConfidence, ms: row.ocrMs, engine: row.ocrEngine }, flags: row.flags ?? [], user: { uid: row.uid, email: row.email, name: profile?.name ?? null, branch: profile?.branch ?? null }, submittedAt: row.submittedAt?.toISOString() ?? null, grant: { startsAt: row.grantStartsAt?.toISOString() ?? null, lifetime: !!row.grantStartsAt, active: ["under_review", "urgent_review", "approved"].includes(row.status ?? ""), revokedAt: row.revokedAt?.toISOString() ?? null }, hasScreenshot: !!row.screenshotPath || !!row.screenshotUrl, screenshotUrl: legacy ? row.screenshotUrl : undefined, adminNote: row.adminNote };
+    }));
+    return apiOk({ items, nextCursor: hasMore ? page.at(-1)?.id ?? null : null });
+  } catch (err) { console.error("admin payment list failed", err); return apiError(503, "try_again", "Unable to load payments."); }
+}
 
-    const { searchParams } = new URL(req.url);
-    const status = searchParams.get("status") || "pending";
-    const limit = parseInt(searchParams.get("limit") || "50");
-
-    const rows = await db.select().from(payments)
-      .where(eq(payments.status, status))
-      .limit(limit)
-      .orderBy(payments.submittedAt);
-
-    return NextResponse.json({ payments: rows });
-  } catch (err) {
-    return NextResponse.json({ error: "Internal error" }, { status: 500 });
-  }
+export async function POST(req: NextRequest) {
+  const auth = await authorizePaymentAdmin(req);
+  if (!auth.ok) return auth.response;
+  const body = await req.json().catch(() => null);
+  if (!body || !Number.isSafeInteger(Number(body.paymentId)) || !["verify", "reject"].includes(body.action)) return apiError(400, "invalid_input", "Invalid legacy payment action.");
+  const id = Number(body.paymentId);
+  try {
+    const [row] = await db.select().from(payments).where(eq(payments.id, id)).limit(1);
+    if (!row) return apiError(404, "not_found", "Payment not found.");
+    if (row.status !== "pending") return apiError(410, "invalid_input", "Use the new payment review endpoints.");
+    const at = new Date();
+    const approved = body.action === "verify";
+    const [updated] = await db.update(payments).set(approved ? { status: "approved", approvedAt: at, approvedBy: auth.adminUid, grantStartsAt: at } : { status: "rejected", verifiedAt: at, verifiedBy: auth.adminUid })
+      .where(and(eq(payments.id, id), eq(payments.status, "pending"))).returning();
+    if (!updated) return apiError(409, "conflict", "Payment status has changed.");
+    await logPaymentAdmin(auth.adminUid, approved ? "payment_approve_legacy" : "payment_reject_legacy", row.uid, { paymentId: id });
+    if (approved) await createPaymentGrant({ uid: row.uid, paymentId: id, startsAt: at.getTime() });
+    return apiOk({ success: true, status: updated.status });
+  } catch (err) { console.error("legacy payment action failed", err); return apiError(503, "try_again", "Unable to update payment."); }
 }

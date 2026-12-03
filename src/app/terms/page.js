@@ -28,19 +28,19 @@ We reserve the right to update these Terms at any time. Continued use after chan
     title: 'Subscription Plans & Access',
     items: [
       { sub: 'Free Plan', text: 'The Free Plan provides access to a limited set of features including select tests and basic content. No payment required. Free plan features may be modified at our discretion.' },
-      { sub: 'Paid Plans', text: 'Paid plans (Basic, Plus, Pro) unlock additional features. Features per plan are described on the pricing page and may change with notice.' },
-      { sub: 'Plan Activation', text: 'Paid plans are activated after manual verification of your UPI payment by our admin team. Activation typically occurs within 24 hours. We are not responsible for delays caused by incorrect payment details.' },
-      { sub: 'Plan Validity', text: 'Each plan is valid for the duration specified at purchase, starting from activation date. Plans are non-transferable and linked to a single registered account.' },
+      { sub: 'Paid Plans', text: 'Paid plans unlock additional features. Features per plan are described on the pricing page and may change with notice.' },
+      { sub: 'Plan Activation', text: 'Plus access is activated after a valid payment screenshot is stored. Payment proofs are reviewed by the owner, who may revoke access if the payment did not arrive.' },
+      { sub: 'Plan Validity', text: 'Plus is a one-time payment with lifetime access unless the payment is revoked after review. Plans are non-transferable and linked to a single registered account.' },
     ],
   },
   {
     id: 'payments',
     title: 'Payments & Billing',
     items: [
-      { sub: 'Payment Method', text: 'All payments are accepted via UPI (Unified Payments Interface) only. You must submit your UPI Transaction ID and a screenshot of the successful payment through the platform.' },
+      { sub: 'Payment Method', text: 'Payments are accepted via UPI (Unified Payments Interface). You must submit a screenshot of the successful payment through the platform. Automated amount recognition does not confirm that funds reached our bank; the owner performs that review.' },
       { sub: 'Pricing', text: 'All prices are in Indian Rupees (INR). We reserve the right to change pricing at any time, but changes will not affect already-activated subscriptions.' },
-      { sub: 'Failed Payments', text: 'If your payment was deducted but the plan was not activated, contact us with your Transaction ID and screenshot within 7 days. We will resolve genuine cases within 5 business days.' },
-      { sub: 'Payment Fraud', text: 'Submitting false or tampered payment screenshots, fabricating UPI Transaction IDs, or any payment fraud will result in immediate permanent account ban and may be reported to appropriate authorities.' },
+      { sub: 'Failed Payments', text: 'If your payment was deducted but access was not activated, contact us with your registered email and payment reference within 7 days. We will review genuine cases within 5 business days.' },
+      { sub: 'Payment Fraud', text: 'Submitting false or tampered payment screenshots or other payment fraud may result in revocation of the Plus access granted by that payment and may be reported to appropriate authorities.' },
     ],
   },
   {
@@ -53,7 +53,7 @@ Refunds may be considered only in these circumstances:
 — A duplicate payment was made for the same plan in the same billing period.
 — A technical error on our end resulted in an incorrect charge.
 
-Refund requests must be raised within 7 days of the payment date. Contact us with your registered email, UPI Transaction ID, and a description of the issue. Approved refunds will be processed within 7–10 business days.
+Refund requests must be raised within 7 days of the payment date. Contact us with your registered email, payment reference, and a description of the issue. Approved refunds will be processed within 7–10 business days.
 
 We do not offer refunds for dissatisfaction with content, change of mind, or if a significant portion of the plan period has been used.`,
   },

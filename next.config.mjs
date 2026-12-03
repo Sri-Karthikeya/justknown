@@ -1,7 +1,10 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   experimental: {
-    serverComponentsExternalPackages: ["firebase-admin", "argon2"],
+    serverComponentsExternalPackages: ["firebase-admin", "argon2", "tesseract.js"],
+    outputFileTracingIncludes: {
+      "/api/payments/[id]/submit": ["./ocr-data/**"],
+    },
   },
   images: {
     remotePatterns: [

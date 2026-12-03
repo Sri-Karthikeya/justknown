@@ -11,8 +11,9 @@ import {
   primaryKey,
   uniqueIndex,
   index,
+  check,
 } from "drizzle-orm/pg-core";
-import { relations } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 
 // ---- TABLE 1: BRANCHES ----
 export const branches = pgTable("branches", {
@@ -363,8 +364,44 @@ export const payments = pgTable(
     submittedAt: timestamp("submitted_at").defaultNow(),
     verifiedAt: timestamp("verified_at"),
     verifiedBy: varchar("verified_by", { length: 100 }),
-  }
+    reference: varchar("reference", { length: 24 }),
+    sessionExpiresAt: timestamp("session_expires_at"),
+    payeeUpiSnapshot: varchar("payee_upi_snapshot", { length: 100 }),
+    screenshotPath: text("screenshot_path"),
+    screenshotBytes: integer("screenshot_bytes"),
+    ocrStatus: varchar("ocr_status", { length: 12 }),
+    ocrAmountPaise: integer("ocr_amount_paise"),
+    ocrCandidates: jsonb("ocr_candidates").$type<number[]>(),
+    ocrConfidence: integer("ocr_confidence"),
+    ocrMs: integer("ocr_ms"),
+    ocrEngine: varchar("ocr_engine", { length: 20 }),
+    flags: text("flags").array().notNull().default(sql`'{}'::text[]`),
+    grantStartsAt: timestamp("grant_starts_at"),
+    approvedAt: timestamp("approved_at"),
+    approvedBy: varchar("approved_by", { length: 100 }),
+    revokedAt: timestamp("revoked_at"),
+    revokedBy: varchar("revoked_by", { length: 100 }),
+    revokeReason: text("revoke_reason"),
+    adminNote: text("admin_note"),
+    ipHash: varchar("ip_hash", { length: 64 }),
+    createdAt: timestamp("created_at").defaultNow(),
+  },
+  (t) => ({
+    referenceUq: uniqueIndex("payments_reference_uidx").on(t.reference),
+    openSessionUq: uniqueIndex("payments_one_open_session").on(t.uid).where(sql`${t.status} = 'awaiting_payment'`),
+    statusSubmittedIdx: index("idx_payments_status_submitted").on(t.status, t.submittedAt.desc()),
+    emailLowerIdx: index("idx_payments_email").on(sql`lower(${t.email})`),
+  })
 );
+
+export const paymentSettings = pgTable("payment_settings", {
+  id: integer("id").primaryKey().default(1),
+  upiId: varchar("upi_id", { length: 100 }),
+  payeeName: varchar("payee_name", { length: 50 }),
+  isActive: boolean("is_active").notNull().default(false),
+  updatedBy: varchar("updated_by", { length: 100 }),
+  updatedAt: timestamp("updated_at").defaultNow(),
+}, (t) => ({ oneRow: check("payment_settings_single_row", sql`${t.id} = 1`) }));
 
 // ---- TABLE 14: PLATFORM_CONFIG ----
 export const platformConfig = pgTable("platform_config", {
