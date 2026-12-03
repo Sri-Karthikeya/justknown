@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
+import { eq } from "drizzle-orm";
+import { db, schema } from "@/lib/db";
 import { verifyIdToken, extractToken, adminDb } from "@/lib/firebase-admin";
+import { markChapterComplete, unmarkChapter } from "@/lib/syllabus-progress";
 
 export async function GET(req: NextRequest) {
   try {
@@ -31,12 +34,21 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const chapterId = Number(body.chapterId);
     const done = !!body.done;
-    if (!chapterId) return NextResponse.json({ error: "chapterId required" }, { status: 400 });
+    if (!Number.isInteger(chapterId) || chapterId <= 0) {
+      return NextResponse.json({ error: "chapterId required" }, { status: 400 });
+    }
+
+    const [chapter] = await db
+      .select({ id: schema.syllabusChapters.id })
+      .from(schema.syllabusChapters)
+      .where(eq(schema.syllabusChapters.id, chapterId))
+      .limit(1);
+    if (!chapter) return NextResponse.json({ error: "chapterId not found" }, { status: 400 });
 
     if (done) {
-      await adminDb.ref(`2027users/${uid}/progress/syllabus/${chapterId}`).set(true);
+      await markChapterComplete(uid, chapterId);
     } else {
-      await adminDb.ref(`2027users/${uid}/progress/syllabus/${chapterId}`).remove();
+      await unmarkChapter(uid, chapterId);
     }
 
     return NextResponse.json({ success: true });

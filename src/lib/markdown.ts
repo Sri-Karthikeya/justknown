@@ -24,6 +24,45 @@ export function renderMarkdown(source: string): string {
   });
 }
 
+const LEARNING_MARKDOWN_MAX_LENGTH = 8000;
+
+/**
+ * Render the restricted Markdown allowed in learning paths. This intentionally
+ * has a narrower HTML policy than renderMarkdown, which serves existing pages.
+ */
+export function renderLearningMarkdown(source: string): string {
+  const input = (source || "").slice(0, LEARNING_MARKDOWN_MAX_LENGTH);
+  const raw = marked.parse(input, { async: false }) as string;
+
+  DOMPurify.addHook("afterSanitizeAttributes", (node) => {
+    if (node.nodeName.toLowerCase() !== "a") return;
+
+    const href = node.getAttribute("href");
+    if (href) {
+      try {
+        if (new URL(href).protocol !== "https:") node.removeAttribute("href");
+      } catch {
+        node.removeAttribute("href");
+      }
+    }
+    node.setAttribute("target", "_blank");
+    node.setAttribute("rel", "noopener noreferrer nofollow");
+  });
+
+  try {
+    return DOMPurify.sanitize(raw, {
+      ALLOWED_TAGS: [
+        "p", "br", "strong", "em", "b", "i", "u", "s", "h3", "h4",
+        "ul", "ol", "li", "blockquote", "hr", "a", "table", "thead",
+        "tbody", "tr", "th", "td", "code", "pre", "span",
+      ],
+      ALLOWED_ATTR: ["href", "title"],
+    });
+  } finally {
+    DOMPurify.removeHook("afterSanitizeAttributes");
+  }
+}
+
 // Plain-text excerpt from markdown, used for <meta description> / JSON-LD
 // when a dedicated summary isn't long enough.
 export function markdownToExcerpt(source: string, maxLen = 155): string {
