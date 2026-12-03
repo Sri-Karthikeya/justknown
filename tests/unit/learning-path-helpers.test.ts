@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isChapterComplete } from "../../src/lib/chapter-completion";
+import { createPathSchema, importLearningPathsSchema, isForeignKeyViolation } from "../../src/lib/admin-learning-paths";
 import { renderLearningMarkdown } from "../../src/lib/markdown";
 import { parseYouTubeVideoId, youtubeWatchUrl } from "../../src/lib/youtube";
 
@@ -70,5 +71,55 @@ describe("isChapterComplete", () => {
 
   it("completes a single-unit chapter when its only path is done", () => {
     expect(isChapterComplete([12], new Set([12]))).toBe(true);
+  });
+});
+
+describe("admin learning path validation", () => {
+  const questions = [1, 2, 3].map((index) => ({
+    questionText: `Question number ${index}?`,
+    options: ["Option A", "Option B", "Option C", "Option D"],
+    correctOption: "A" as const,
+  }));
+
+  it("accepts a single-unit chapter import and defaults it to dry-run", () => {
+    const parsed = importLearningPathsSchema.parse({
+      chapterId: 13,
+      paths: [{ topicId: null, position: 1, title: "A single unit", bodyMd: "Lesson body", questions }],
+    });
+    expect(parsed.dryRun).toBe(true);
+    expect(parsed.paths[0].topicId).toBeNull();
+  });
+
+  it("rejects a chapter that mixes a single-unit path and topic paths", () => {
+    const result = importLearningPathsSchema.safeParse({
+      chapterId: 13,
+      paths: [
+        { topicId: null, position: 1, title: "A single unit", bodyMd: "Lesson body", questions },
+        { topicId: 31, position: 2, title: "A topic unit", bodyMd: "Lesson body", questions },
+      ],
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("normalizes a YouTube URL to the stored video ID", () => {
+    const parsed = createPathSchema.parse({
+      chapterId: 12,
+      topicId: 31,
+      title: "A valid learning path",
+      videoId: "https://www.youtube.com/watch?v=abcdefghijk",
+    });
+    expect(parsed.videoId).toBe("abcdefghijk");
+  });
+
+  it("rejects invalid YouTube URLs and unknown request fields", () => {
+    expect(createPathSchema.safeParse({
+      chapterId: 12, topicId: 31, title: "A valid learning path", videoId: "https://youtube.com.evil.test/watch?v=abcdefghijk",
+    }).success).toBe(false);
+    expect(createPathSchema.safeParse({ chapterId: 12, topicId: null, title: "A valid learning path", plan: "plus" }).success).toBe(false);
+  });
+
+  it("recognizes nested PostgreSQL foreign-key errors", () => {
+    expect(isForeignKeyViolation({ cause: { code: "23503" } })).toBe(true);
+    expect(isForeignKeyViolation({ code: "23505" })).toBe(false);
   });
 });

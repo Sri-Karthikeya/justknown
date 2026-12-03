@@ -1,0 +1,51 @@
+{
+  "chapterId": 12,
+  "dryRun": true,
+  "paths": [
+    {
+      "topicId": 31,
+      "position": 1,
+      "title": "Fundamental counting principle",
+      "estMinutes": 15,
+      "bodyMd": "If one step can be completed in **m** ways and an independent next step in **n** ways, the sequence can be completed in **m × n** ways. For alternatives, count each disjoint case and add the totals.",
+      "keyPoints": ["Multiply the choices for successive steps.", "Add the counts for disjoint alternatives."],
+      "isFreePreview": false,
+      "minQuizPercent": 0,
+      "questions": [
+        { "questionText": "A shirt has 3 choices and trousers have 4 choices. How many outfits are possible?", "options": ["7", "12", "16", "24"], "correctOption": "B", "solution": "The choices are successive, so multiply 3 × 4." },
+        { "questionText": "A task can be done by one of 5 methods, followed by one of 2 methods. How many sequences are possible?", "options": ["7", "10", "25", "32"], "correctOption": "B", "solution": "Each first method pairs with both second methods: 5 × 2." },
+        { "questionText": "A student chooses one item from two disjoint groups of sizes 4 and 6. How many choices are there?", "options": ["2", "10", "24", "64"], "correctOption": "B", "solution": "For disjoint alternatives, add 4 + 6." }
+      ]
+    },
+    {
+      "topicId": 32,
+      "position": 2,
+      "title": "Permutations",
+      "estMinutes": 20,
+      "bodyMd": "A permutation is an ordered arrangement. The number of ways to arrange **r** distinct objects chosen from **n** is **nPr = n!/(n-r)!**. Order matters, so changing positions gives a different arrangement.",
+      "keyPoints": ["Order matters in a permutation.", "nPr = n!/(n-r)! for distinct objects."],
+      "isFreePreview": false,
+      "minQuizPercent": 0,
+      "questions": [
+        { "questionText": "How many ways can 2 students be chosen and seated in order from 5 students?", "options": ["10", "20", "25", "120"], "correctOption": "B", "solution": "5P2 = 5 × 4 = 20." },
+        { "questionText": "What is the value of 4P2?", "options": ["6", "8", "12", "24"], "correctOption": "C", "solution": "4P2 = 4 × 3 = 12." },
+        { "questionText": "Which feature distinguishes a permutation from a combination?", "options": ["Order matters", "Only one item is chosen", "Repetition is required", "Objects must be identical"], "correctOption": "A", "solution": "Permutations count ordered arrangements." }
+      ]
+    },
+    {
+      "topicId": 33,
+      "position": 3,
+      "title": "Combinations",
+      "estMinutes": 20,
+      "bodyMd": "A combination is a selection where order does not matter. The number of ways to choose **r** objects from **n** distinct objects is **nCr = n!/[r!(n-r)!]**. Each group is counted once regardless of its ordering.",
+      "keyPoints": ["Order does not matter in a combination.", "nCr = n!/[r!(n-r)!]."],
+      "isFreePreview": false,
+      "minQuizPercent": 0,
+      "questions": [
+        { "questionText": "How many groups of 2 can be selected from 5 students?", "options": ["10", "20", "25", "120"], "correctOption": "A", "solution": "5C2 = 5 × 4 / 2 = 10." },
+        { "questionText": "What is the value of 6C1?", "options": ["1", "5", "6", "12"], "correctOption": "C", "solution": "There are 6 ways to choose one object." },
+        { "questionText": "In how many ways can 3 objects be chosen from 4?", "options": ["4", "12", "24", "64"], "correctOption": "A", "solution": "4C3 = 4." }
+      ]
+    }
+  ]
+}

@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { asc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { adminLogs, subjects, syllabusChapters, syllabusTopics } from "@/db/schema";
+import { isForeignKeyViolation } from "@/lib/admin-learning-paths";
 
 function isAdmin(req: NextRequest) {
   return req.headers.get("x-admin-secret") === process.env.ADMIN_SECRET;
@@ -134,7 +135,15 @@ export async function DELETE(req: NextRequest) {
   const id = Number(searchParams.get("id"));
   if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
 
-  await db.delete(syllabusTopics).where(eq(syllabusTopics.id, id));
+  try {
+    await db.delete(syllabusTopics).where(eq(syllabusTopics.id, id));
+  } catch (err) {
+    if (isForeignKeyViolation(err)) {
+      return NextResponse.json({ error: "This topic has a learning path. Unpublish and delete the path first." }, { status: 409 });
+    }
+    console.error("/api/admin/syllabus/topics DELETE:", err);
+    return NextResponse.json({ error: "Failed to delete topic" }, { status: 500 });
+  }
   await logAction("syllabus_topic_deleted", { id });
   return NextResponse.json({ success: true });
 }
