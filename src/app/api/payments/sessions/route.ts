@@ -9,6 +9,7 @@ import { hasActivePaymentGrant } from "@/lib/grants";
 import { requireUser } from "@/lib/require-user";
 import { getClientIp, hmacHex, rateLimit } from "@/lib/rate-limit";
 import { buildUpiUri, createPaymentReference, isValidPayeeName, isValidVpa } from "@/lib/upi";
+import { isPaymentStorageConfigured } from "@/lib/payment-storage";
 
 export const dynamic = "force-dynamic";
 const sessionBody = z.object({ plan: z.literal("plus") }).strict();
@@ -32,7 +33,7 @@ export async function POST(req: NextRequest) {
     if (!Number.isInteger(price) || price < 1 || price > 100000) return apiError(503, "payments_unavailable", "Payments are not configured.");
     const [settings] = await db.select().from(paymentSettings).limit(1);
     if (!settings?.isActive || !settings.upiId || !settings.payeeName || !isValidVpa(settings.upiId) || !isValidPayeeName(settings.payeeName)) return apiError(503, "payments_unavailable", "Payments are not configured.");
-    if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) return apiError(503, "payments_unavailable", "Payments are not configured.");
+    if (!isPaymentStorageConfigured()) return apiError(503, "payments_unavailable", "Payments are not configured.");
     if (await hasActivePaymentGrant(auth.uid)) return apiError(409, "already_plus", "You already have Plus access.");
     const now = new Date();
     await db.update(payments).set({ status: "expired" }).where(and(eq(payments.uid, auth.uid), eq(payments.status, "awaiting_payment"), lt(payments.sessionExpiresAt, now)));

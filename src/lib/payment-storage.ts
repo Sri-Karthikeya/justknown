@@ -3,11 +3,15 @@ import { randomUUID } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 let client: SupabaseClient | null = null;
+export function isPaymentStorageConfigured(): boolean {
+  return !!process.env.SUPABASE_URL && !!process.env.SUPABASE_SERVICE_ROLE_KEY;
+}
+
 function getStorage() {
   if (!client) {
     const url = process.env.SUPABASE_URL;
     const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-    if (!url || !key) throw new Error("payment storage is not configured");
+    if (!isPaymentStorageConfigured() || !url || !key) throw new Error("payment storage is not configured");
     client = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
   }
   return client.storage.from(process.env.SUPABASE_PAYMENT_BUCKET || "payment-proofs");
