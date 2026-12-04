@@ -66,6 +66,10 @@ describe("isChapterComplete", () => {
     expect(isChapterComplete([1, 2, 3], new Set([1, 2, 3]))).toBe(true);
   });
 
+  it("does not complete a three-path chapter after only one path is done", () => {
+    expect(isChapterComplete([1, 2, 3], new Set([1]))).toBe(false);
+  });
+
   it("ignores completed paths that are no longer published", () => {
     expect(isChapterComplete([1, 2], new Set([1, 2, 99]))).toBe(true);
   });
