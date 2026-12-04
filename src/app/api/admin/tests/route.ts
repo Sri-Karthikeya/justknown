@@ -1,8 +1,8 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { tests, testPlanAccess, adminLogs } from "@/db/schema";
-import { eq, desc, inArray } from "drizzle-orm";
+import { tests, testPlanAccess, adminLogs, syllabusChapters } from "@/db/schema";
+import { eq, desc, inArray, and } from "drizzle-orm";
 
 function isAdmin(req: NextRequest) {
   return req.headers.get("x-admin-secret") === process.env.ADMIN_SECRET;
@@ -97,8 +97,8 @@ export async function PATCH(req: NextRequest) {
   if (!isAdmin(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try {
     const body = await req.json();
-    const testId = Number(body.testId);
-    if (!testId) return NextResponse.json({ error: "testId required" }, { status: 400 });
+    const testId = Number(body.id ?? body.testId);
+    if (!Number.isSafeInteger(testId) || testId <= 0) return NextResponse.json({ error: "testId required" }, { status: 400 });
 
     const updates: Record<string, any> = {};
     if (body.isActive !== undefined) updates.isActive = body.isActive;
@@ -109,6 +109,24 @@ export async function PATCH(req: NextRequest) {
     if (body.totalQuestions !== undefined) updates.totalQuestions = parseInt(body.totalQuestions) || undefined;
     if (body.year !== undefined) updates.year = body.year === null ? null : parseInt(body.year) || null;
     if (body.tags !== undefined) updates.tags = Array.isArray(body.tags) ? body.tags : [];
+    if (body.chapterId !== undefined) {
+      if (body.chapterId !== null && (!Number.isSafeInteger(body.chapterId) || body.chapterId <= 0)) {
+        return NextResponse.json({ error: "chapterId must be a positive integer or null" }, { status: 400 });
+      }
+      const [currentTest] = await db.select({ subjectId: tests.subjectId }).from(tests)
+        .where(eq(tests.id, testId)).limit(1);
+      if (!currentTest) return NextResponse.json({ error: "Test not found" }, { status: 404 });
+      const targetSubjectId = currentTest.subjectId;
+      if (body.chapterId !== null) {
+        if (typeof targetSubjectId !== "number" || !Number.isSafeInteger(targetSubjectId) || targetSubjectId <= 0) {
+          return NextResponse.json({ error: "Assign a subject before assigning a chapter" }, { status: 400 });
+        }
+        const [chapter] = await db.select({ id: syllabusChapters.id }).from(syllabusChapters)
+          .where(and(eq(syllabusChapters.id, body.chapterId), eq(syllabusChapters.subjectId, targetSubjectId))).limit(1);
+        if (!chapter) return NextResponse.json({ error: "Chapter must belong to the test subject" }, { status: 400 });
+      }
+      updates.chapterId = body.chapterId;
+    }
 
     const hasFieldUpdates = Object.keys(updates).length > 0;
     const hasPlanUpdate = Array.isArray(body.plans);

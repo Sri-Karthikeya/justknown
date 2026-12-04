@@ -1,8 +1,9 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { tests, questions, testPlanAccess } from "@/db/schema";
-import { eq, and } from "drizzle-orm";
+import { tests, questions, testPlanAccess, syllabusChapters } from "@/db/schema";
+import { eq, and, inArray } from "drizzle-orm";
+import { includePlusAccessForBasic } from "@/lib/test-list-filters";
 
 function checkAdmin(req: NextRequest) {
   return req.headers.get("x-admin-secret") === process.env.ADMIN_SECRET;
@@ -112,8 +113,11 @@ export async function POST(req: NextRequest) {
   }
 
   const { papers, config } = body;
-  if (!Array.isArray(papers) || !config) {
+  if (!Array.isArray(papers) || !config || typeof config !== "object" || Array.isArray(config)) {
     return NextResponse.json({ error: "Missing papers or config" }, { status: 400 });
+  }
+  if (papers.some((paper) => !paper || typeof paper !== "object" || Array.isArray(paper))) {
+    return NextResponse.json({ error: "Each paper must be an object" }, { status: 400 });
   }
   const flatQuestionsByPaperId = buildQuestionsByPaperId(
     Array.isArray(body.questions) ? body.questions : []
@@ -130,6 +134,58 @@ export async function POST(req: NextRequest) {
     overrideTestType = false,
   } = config;
 
+  if (!Array.isArray(planAccess) || planAccess.some((plan: unknown) => typeof plan !== "string")) {
+    return NextResponse.json({ error: "config.planAccess must be an array of plan names" }, { status: 400 });
+  }
+  const effectivePlanAccess = includePlusAccessForBasic(planAccess);
+
+  const parseChapterId = (value: unknown, label: string): number | null | undefined => {
+    if (value === undefined) return undefined;
+    if (value === null) return null;
+    if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) {
+      throw new Error(`${label} must be a positive integer or null`);
+    }
+    return value;
+  };
+  const chapterIdByPaper = new Map<number, number | null>();
+  const chapterCandidates = new Set<number>();
+  const resolvedSubjectByPaper = papers.map((paper) => nullableSubjectId(subjectId ?? paper.subjectId));
+  try {
+    for (let index = 0; index < papers.length; index++) {
+      const paper = papers[index];
+      const rawChapterId = Object.prototype.hasOwnProperty.call(paper, "chapterId") ? paper.chapterId : config.chapterId;
+      const chapterId = parseChapterId(rawChapterId, `papers[${index}].chapterId`);
+      if (chapterId === undefined || chapterId === null) {
+        chapterIdByPaper.set(index, null);
+        continue;
+      }
+      if (resolvedSubjectByPaper[index] === null) {
+        return NextResponse.json({ error: `papers[${index}].chapterId requires a valid subjectId` }, { status: 400 });
+      }
+      chapterCandidates.add(chapterId);
+      chapterIdByPaper.set(index, chapterId);
+    }
+  } catch (error) {
+    return NextResponse.json({ error: error instanceof Error ? error.message : "Invalid chapterId" }, { status: 400 });
+  }
+  if (chapterCandidates.size) {
+    let chapterRows: Array<{ id: number; subjectId: number }>;
+    try {
+      chapterRows = await db.select({ id: syllabusChapters.id, subjectId: syllabusChapters.subjectId })
+        .from(syllabusChapters).where(inArray(syllabusChapters.id, Array.from(chapterCandidates)));
+    } catch (error) {
+      console.error("/api/admin/upload-tests chapter validation:", error);
+      return NextResponse.json({ error: "Failed to validate chapter assignments" }, { status: 500 });
+    }
+    const chapterById = new Map(chapterRows.map((chapter) => [chapter.id, chapter]));
+    for (const [paperIndex, chapterId] of chapterIdByPaper) {
+      if (chapterId === null) continue;
+      if (chapterById.get(chapterId)?.subjectId !== resolvedSubjectByPaper[paperIndex]) {
+        return NextResponse.json({ error: `papers[${paperIndex}].chapterId must belong to its subjectId` }, { status: 400 });
+      }
+    }
+  }
+
   let testsCreated = 0;
   let testsSkipped = 0;
   let questionsCreated = 0;
@@ -141,7 +197,8 @@ export async function POST(req: NextRequest) {
       const oldFormat = isOldUploadFormat(paper);
       const paperNumber = getPaperNumber(paper, paperIndex + 1);
       const paperSubject = getPaperSubject(paper);
-      const resolvedSubjectId = nullableSubjectId(subjectId ?? paper.subjectId);
+      const resolvedSubjectId = resolvedSubjectByPaper[paperIndex];
+      const chapterId = chapterIdByPaper.get(paperIndex) ?? null;
       const title = titlePrefix
         ? `${titlePrefix} ${oldFormat ? paper.paper_number : paperNumber}`
         : oldFormat
@@ -157,6 +214,11 @@ export async function POST(req: NextRequest) {
             .limit(1);
           if (existing.length > 0) {
             testsSkipped++;
+            if (effectivePlanAccess.length > 0) {
+              await db.insert(testPlanAccess)
+                .values(effectivePlanAccess.map((p) => ({ testId: existing[0].id, planType: p })))
+                .onConflictDoNothing();
+            }
             const qs = getQuestionsForPaper(paper, flatQuestionsByPaperId);
             if (qs.length > 0) {
               const existingQuestions = await db
@@ -177,6 +239,7 @@ export async function POST(req: NextRequest) {
           title,
           branchId,
           subjectId: resolvedSubjectId,
+          chapterId,
           testType: (config.overrideTestType || oldFormat) ? testType : paper.testType ?? testType,
           difficulty: oldFormat ? "mixed" : normDiff(paper.difficulty || "mixed"),
           totalQuestions: oldFormat
@@ -194,9 +257,9 @@ export async function POST(req: NextRequest) {
 
         const testId = newTest.id;
 
-        if ((planAccess as string[]).length > 0) {
+        if (effectivePlanAccess.length > 0) {
           await db.insert(testPlanAccess)
-            .values((planAccess as string[]).map((p) => ({ testId, planType: p })))
+            .values(effectivePlanAccess.map((p) => ({ testId, planType: p })))
             .onConflictDoNothing();
         }
 

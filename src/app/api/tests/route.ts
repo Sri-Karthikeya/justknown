@@ -8,8 +8,9 @@ import { verifyIdToken, extractToken, adminDb } from "@/lib/firebase-admin";
 import { getVerifiedPlan } from "@/lib/get-verified-plan";
 import { accessiblePlansFor } from "@/lib/plan-access";
 import { db } from "@/lib/db";
-import { tests, testPlanAccess, subjects } from "@/db/schema";
-import { eq, and, inArray } from "drizzle-orm";
+import { tests, testPlanAccess, subjects, syllabusChapters } from "@/db/schema";
+import { eq, and, desc, inArray, notInArray, sql } from "drizzle-orm";
+import { parsePositiveQueryId, parseTestTypeExclusions } from "@/lib/test-list-filters";
 
 // Reference order, used only to decide which plan to *display* as "required"
 // on a locked card (cheapest/lowest tier first). Access itself is decided by
@@ -33,9 +34,20 @@ export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const branch = searchParams.get("branch") || "CME";
-    const limit = Math.min(parseInt(searchParams.get("limit") || "50"), 200);
+    const parsedLimit = Number.parseInt(searchParams.get("limit") || "50", 10);
+    const limit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? Math.min(parsedLimit, 200) : 50;
     const testType = searchParams.get("type");
     const publicSamples = searchParams.get("public") === "1" || searchParams.get("sample") === "1";
+    const orderMode = searchParams.get("order") || "year_desc";
+    if (orderMode !== "year_desc" && orderMode !== "newest") {
+      return NextResponse.json({ error: "Invalid order" }, { status: 400, headers: NO_STORE_HEADERS });
+    }
+    const subjectId = parsePositiveQueryId(searchParams.get("subject"));
+    const chapterId = parsePositiveQueryId(searchParams.get("chapter"));
+    if (subjectId === "invalid" || chapterId === "invalid") {
+      return NextResponse.json({ error: "Invalid subject or chapter" }, { status: 400, headers: NO_STORE_HEADERS });
+    }
+    const excludedTypes = parseTestTypeExclusions(searchParams.get("exclude"));
 
     const token = extractToken(req.headers.get("authorization"));
     let uid: string | null = null;
@@ -51,6 +63,14 @@ export async function GET(req: NextRequest) {
     const accessiblePlans = accessiblePlansFor(userPlan);
 
     // Get all tests for this branch — JOIN subjects to get subjectName
+    const filters = [
+      eq(tests.branchId, branch),
+      eq(tests.isActive, true),
+      ...(testType ? [eq(tests.testType, testType)] : []),
+      ...(subjectId ? [eq(tests.subjectId, subjectId)] : []),
+      ...(chapterId ? [eq(tests.chapterId, chapterId)] : []),
+      ...(excludedTypes.length ? [notInArray(tests.testType, excludedTypes)] : []),
+    ];
     const allTests = await db
       .select({
         id: tests.id,
@@ -58,6 +78,8 @@ export async function GET(req: NextRequest) {
         branchId: tests.branchId,
         subjectId: tests.subjectId,
         subjectName: subjects.name,
+        chapterId: tests.chapterId,
+        chapterName: syllabusChapters.name,
         testType: tests.testType,
         difficulty: tests.difficulty,
         totalQuestions: tests.totalQuestions,
@@ -69,12 +91,10 @@ export async function GET(req: NextRequest) {
       })
       .from(tests)
       .leftJoin(subjects, eq(tests.subjectId, subjects.id))
-      .where(
-        and(
-          eq(tests.branchId, branch),
-          eq(tests.isActive, true),
-          ...(testType ? [eq(tests.testType, testType)] : [])
-        )
+      .leftJoin(syllabusChapters, eq(tests.chapterId, syllabusChapters.id))
+      .where(and(...filters))
+      .orderBy(
+        ...(orderMode === "newest" ? [desc(tests.id)] : [sql`${tests.year} DESC NULLS LAST`, desc(tests.id)]),
       )
       .limit(limit);
 
@@ -132,13 +152,18 @@ export async function GET(req: NextRequest) {
       ? enriched.filter(test => !test.isLocked)
       : enriched;
 
-    // Sort: in-progress first, then not_started, then completed, then locked
-    const order = { in_progress: 0, not_started: 1, completed: 2 };
+    // Preserve the existing progress grouping, with the requested stable
+    // order as a tie-breaker so repeated requests keep the same row order.
+    const statusOrder = { in_progress: 0, not_started: 1, completed: 2 };
     visibleTests.sort((a, b) => {
       if (a.isLocked !== b.isLocked) return a.isLocked ? 1 : -1;
-      const ao = order[a.userStatus as keyof typeof order] ?? 1;
-      const bo = order[b.userStatus as keyof typeof order] ?? 1;
-      return ao - bo;
+      const ao = statusOrder[a.userStatus as keyof typeof statusOrder] ?? 1;
+      const bo = statusOrder[b.userStatus as keyof typeof statusOrder] ?? 1;
+      if (ao !== bo) return ao - bo;
+      if (orderMode === "newest") return b.id - a.id;
+      const yearA = a.year ?? Number.NEGATIVE_INFINITY;
+      const yearB = b.year ?? Number.NEGATIVE_INFINITY;
+      return yearB - yearA || b.id - a.id;
     });
 
     return NextResponse.json(
