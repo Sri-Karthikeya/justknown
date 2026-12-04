@@ -447,8 +447,9 @@ export default function SyllabusClient({ subjects }: { subjects: SyllabusSubject
         {/* Info cards at the bottom */}
         <div className="mt-8 space-y-3">
           {learningPathsEnabled && learningPathsError && (
-            <div className="rounded-xl border border-navy-700 bg-navy-900/60 px-4 py-3 text-xs text-slate-400">
-              Learning path progress could not be loaded. Refresh the page to retry.
+            <div className="rounded-xl border border-navy-700 bg-navy-900/60 px-4 py-3 text-xs text-slate-400 flex items-center justify-between gap-3">
+              <span>Learning path progress could not be loaded.</span>
+              <button type="button" onClick={() => window.location.reload()} className="text-electric hover:text-white">Retry</button>
             </div>
           )}
           <div className="rounded-xl border border-blue-500/20 bg-blue-500/10 px-4 py-3 text-xs leading-relaxed text-blue-100">
