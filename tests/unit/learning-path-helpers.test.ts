@@ -3,6 +3,7 @@ import { isChapterComplete } from "../../src/lib/chapter-completion";
 import { createPathSchema, importLearningPathsSchema, isForeignKeyViolation } from "../../src/lib/admin-learning-paths";
 import { renderLearningMarkdown } from "../../src/lib/markdown";
 import { parseYouTubeVideoId, youtubeWatchUrl } from "../../src/lib/youtube";
+import { completionMissing, gradeLearningQuiz, isAttemptSubmittable } from "../../src/lib/learning-progress-core";
 
 describe("parseYouTubeVideoId", () => {
   it.each([
@@ -121,5 +122,35 @@ describe("admin learning path validation", () => {
   it("recognizes nested PostgreSQL foreign-key errors", () => {
     expect(isForeignKeyViolation({ cause: { code: "23503" } })).toBe(true);
     expect(isForeignKeyViolation({ code: "23505" })).toBe(false);
+  });
+});
+
+describe("learning quiz and completion rules", () => {
+  it("grades only submitted choices and treats unanswered questions as incorrect", () => {
+    const graded = gradeLearningQuiz(
+      [5, 9, 12],
+      new Map([
+        [5, { id: 5, correctOption: "B" as const, solution: "First" }],
+        [9, { id: 9, correctOption: "A" as const, solution: null }],
+        [12, { id: 12, correctOption: "D" as const, solution: "Last" }],
+      ]),
+      { "5": "B", "9": "C" },
+    );
+    expect(graded.score).toBe(1);
+    expect(graded.total).toBe(3);
+    expect(graded.results[2]).toMatchObject({ questionId: 12, chosen: null, correct: false });
+  });
+
+  it("allows an attempt to be submitted only once and before expiry", () => {
+    const now = 1_800_000_000_000;
+    expect(isAttemptSubmittable(null, now + 1, now)).toBe(true);
+    expect(isAttemptSubmittable(now, now + 1, now)).toBe(false);
+    expect(isAttemptSubmittable(null, now, now)).toBe(false);
+  });
+
+  it("requires a quiz and the configured best-score percentage before completion", () => {
+    expect(completionMissing(null, null, null, 0)).toBe("quiz");
+    expect(completionMissing(1, 2, 4, 60)).toBe("quiz_score");
+    expect(completionMissing(1, 3, 4, 75)).toBeNull();
   });
 });
