@@ -5,9 +5,12 @@ export const ADMIN_PANEL_ORIGINS = [
   "https://justknown-13120.firebaseapp.com",
 ] as const;
 
-export const APP_ORIGINS = [
-  "https://samplejustknown.vercel.app",
+export const PRODUCTION_APP_ORIGINS = [
   "https://justknown.vercel.app",
+] as const;
+
+export const DEVELOPMENT_APP_ORIGINS = [
+  "https://samplejustknown.vercel.app",
   "http://localhost:3000",
   "http://127.0.0.1:3000",
 ] as const;
@@ -18,7 +21,12 @@ function extraOrigins(): string[] {
 }
 
 export function getAllowedOrigins(): string[] {
-  const all = [...ADMIN_PANEL_ORIGINS, ...APP_ORIGINS, ...extraOrigins()];
+  const isProduction = process.env.NODE_ENV === "production";
+  const developmentOrigins = isProduction ? [] : DEVELOPMENT_APP_ORIGINS;
+  const configuredOrigins = extraOrigins().filter((origin) =>
+    !isProduction || PRODUCTION_APP_ORIGINS.includes(origin as (typeof PRODUCTION_APP_ORIGINS)[number])
+  );
+  const all = [...ADMIN_PANEL_ORIGINS, ...PRODUCTION_APP_ORIGINS, ...developmentOrigins, ...configuredOrigins];
   return [...new Set(all)];
 }
 
