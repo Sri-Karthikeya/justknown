@@ -83,6 +83,25 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/war-mode",     icon: Shield,          label: "WAR MODE",    section: "warmode", accessPlans: ["pro"], badge: "⚔️" },
 ];
 
+const PLUS_NAV_ITEMS: NavItem[] = [
+  { href: "/dashboard", icon: LayoutDashboard, label: "Dashboard", section: "core", accessPlans: [] },
+  { href: "/learning-paths", icon: BookMarked, label: "Learning Paths", section: "study", accessPlans: [] },
+  { href: "/tests", icon: BookOpen, label: "Tests", section: "core", accessPlans: [] },
+  { href: "/pyqs", icon: FileText, label: "PYQs", section: "study", accessPlans: [] },
+  { href: "/materials", icon: FileText, label: "Notes", section: "core", accessPlans: [] },
+  { href: "/info", icon: Info, label: "Info", section: "core", accessPlans: [] },
+  { href: "/syllabus", icon: BookMarked, label: "Syllabus", section: "core", accessPlans: [] },
+  { href: "/profile", icon: User, label: "Profile", section: "core", accessPlans: [] },
+  { href: "/pricing", icon: Star, label: "Pricing", section: "core", accessPlans: [] },
+  { href: "/chat", icon: MessageCircleMore, label: "Support Chat", section: "support", accessPlans: [] },
+];
+
+const BUILT_ROUTES = new Set([
+  "/dashboard", "/learning-paths", "/tests", "/pyqs", "/materials", "/info",
+  "/syllabus", "/profile", "/pricing", "/chat", "/daily-test", "/leaderboard",
+  "/challenge", "/war-mode",
+]);
+
 const SECTION_LABELS: Record<string, string> = {
   core: "Core", study: "Study Tools", compete: "Compete",
   ai: "Smart Features", support: "Support", warmode: "War Mode",
@@ -96,7 +115,7 @@ const PLAN_CONFIG: Record<string, { color: string; bg: string; border: string; i
 };
 
 export default function DashboardLayout({ children }: { children: ReactNode }) {
-  const { user, userData, loading, logout, effectivePlan, storedPlanType } = useAuth();
+  const { user, userData, loading, logout, effectivePlan, storedPlanType, platformConfig } = useAuth();
   const router   = useRouter();
   const pathname = usePathname();
   const [showBranchModal, setShowBranchModal] = useState(false);
@@ -225,7 +244,9 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
   }, [user?.uid]);
 
   const canAccess = (item: NavItem) =>
-    item.accessPlans.length === 0 || item.accessPlans.includes(effectivePlan);
+    BUILT_ROUTES.has(item.href) && (item.accessPlans.length === 0 || item.accessPlans.includes(effectivePlan));
+
+  const plusNavEnabled = effectivePlan === "plus" && platformConfig?.features?.learning_paths === true;
 
   const accessibleItems = useMemo(
     () => NAV_ITEMS.filter(canAccess),
@@ -312,9 +333,13 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
   }
 
   const mobileNavItems = [
-    ...primaryNavItems,
-    ...secondaryAccessibleItems,
-    { href: "/profile", icon: User, label: "Profile", section: "core" as const, accessPlans: [] },
+    ...(plusNavEnabled
+      ? PLUS_NAV_ITEMS.filter((item) => BUILT_ROUTES.has(item.href))
+      : [
+          ...primaryNavItems,
+          ...secondaryAccessibleItems,
+          { href: "/profile", icon: User, label: "Profile", section: "core" as const, accessPlans: [] },
+        ]),
   ].filter((item, idx, arr) => arr.findIndex(i => i.href === item.href) === idx);
 
   // ── Theme-aware colour tokens (inline styles, not Tailwind classes)
@@ -426,50 +451,64 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
         </div>
 
         <nav className="flex-1 overflow-y-auto py-3 px-3 space-y-5 min-h-0 scrollbar-thin scrollbar-thumb-navy-700 scrollbar-track-transparent">
-          <div className="space-y-0.5">
-            {primaryNavItems.map(item => renderNavItem(item))}
-          </div>
-
-          {sections.map(section => {
-            const sectionAccessible = secondaryAccessibleItems.filter(i => i.section === section);
-            const sectionLocked     = lockedItems.filter(i => i.section === section);
-            if (sectionAccessible.length === 0 && sectionLocked.length === 0) return null;
-            return (
-              <div key={section}>
-                <p className="text-[10px] font-semibold text-slate-600 uppercase tracking-widest px-3 mb-1.5">
-                  {SECTION_LABELS[section]}
-                </p>
-                <div className="space-y-0.5">
-                  {sectionAccessible.map(item => renderNavItem(item))}
-                  {sectionLocked.map(item => renderNavItem(item, true))}
-                </div>
-              </div>
-            );
-          })}
-
-          <div>
-            <p className="text-[10px] font-semibold text-slate-600 uppercase tracking-widest px-3 mb-1.5">Account</p>
+          {plusNavEnabled ? (
             <div className="space-y-0.5">
-              <Link href="/profile"
-                className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 ${
-                  isActive("/profile") ? "bg-electric/15 text-white border border-electric/20" : "text-slate-400 hover:text-white hover:bg-navy-800"}`}>
-                <User className={`w-4 h-4 ${isActive("/profile") ? "text-electric" : ""}`} />
-                Profile
-              </Link>
-              <div className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-400">
-                <span>Theme</span>
-                <ThemeToggle />
-              </div>
-              {isFreeOrPlus && (
-                <Link href="/pricing"
-                  className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-yellow-400 hover:bg-yellow-900/20 transition-colors">
-                  <Star className="w-4 h-4" />
-                  <span>Upgrade Plan</span>
-                  <ChevronRight className="w-3.5 h-3.5 ml-auto" />
-                </Link>
-              )}
+              {PLUS_NAV_ITEMS.filter((item) => BUILT_ROUTES.has(item.href)).map((item) => renderNavItem(item))}
             </div>
-          </div>
+          ) : (
+            <>
+              <div className="space-y-0.5">
+                {primaryNavItems.map(item => renderNavItem(item))}
+              </div>
+
+              {sections.map(section => {
+                const sectionAccessible = secondaryAccessibleItems.filter(i => i.section === section);
+                const sectionLocked     = lockedItems.filter(i => i.section === section);
+                if (sectionAccessible.length === 0 && sectionLocked.length === 0) return null;
+                return (
+                  <div key={section}>
+                    <p className="text-[10px] font-semibold text-slate-600 uppercase tracking-widest px-3 mb-1.5">
+                      {SECTION_LABELS[section]}
+                    </p>
+                    <div className="space-y-0.5">
+                      {sectionAccessible.map(item => renderNavItem(item))}
+                      {sectionLocked.map(item => renderNavItem(item, true))}
+                    </div>
+                  </div>
+                );
+              })}
+            </>
+          )}
+
+          {plusNavEnabled ? (
+            <div className="px-3 py-2.5 rounded-xl text-sm font-medium text-slate-400 flex items-center justify-between">
+              <span>Theme</span><ThemeToggle />
+            </div>
+          ) : (
+            <div>
+              <p className="text-[10px] font-semibold text-slate-600 uppercase tracking-widest px-3 mb-1.5">Account</p>
+              <div className="space-y-0.5">
+                <Link href="/profile"
+                  className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 ${
+                    isActive("/profile") ? "bg-electric/15 text-white border border-electric/20" : "text-slate-400 hover:text-white hover:bg-navy-800"}`}>
+                  <User className={`w-4 h-4 ${isActive("/profile") ? "text-electric" : ""}`} />
+                  Profile
+                </Link>
+                <div className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-400">
+                  <span>Theme</span>
+                  <ThemeToggle />
+                </div>
+                {isFreeOrPlus && (
+                  <Link href="/pricing"
+                    className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-yellow-400 hover:bg-yellow-900/20 transition-colors">
+                    <Star className="w-4 h-4" />
+                    <span>Upgrade Plan</span>
+                    <ChevronRight className="w-3.5 h-3.5 ml-auto" />
+                  </Link>
+                )}
+              </div>
+            </div>
+          )}
         </nav>
 
         <div className="flex-shrink-0 p-3 border-t border-navy-800">

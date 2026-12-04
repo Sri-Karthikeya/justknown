@@ -51,11 +51,11 @@ const LANDING_PLANS: {
       id: "plus",
       name: "Plus",
       defaultPrice: 149,
-      duration: "1 Year",
+      duration: "Lifetime",
       color: "from-blue-700 to-blue-600",
       badge: "1 Referral or Pay",
       popular: true,
-      tagline: "For daily study: full tests, solutions and a guided study path.",
+      tagline: "For daily study: guided learning paths, full tests and solutions.",
     },
     {
       id: "pro",

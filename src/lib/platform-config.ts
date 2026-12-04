@@ -26,6 +26,7 @@ const DEFAULT_CONFIG: PlatformConfig = {
     streak_tracking: true,
     performance_analytics: true,
     email_notifications: false,
+    learning_paths: false,
   },
   pricing: {
     basic: 0,

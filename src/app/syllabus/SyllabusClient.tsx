@@ -34,6 +34,14 @@ export interface SyllabusSubject {
   chapters: SyllabusChapter[];
 }
 
+interface LearningPathChapter {
+  chapterId: number;
+  topicsTotal: number;
+  topicsCompleted: number;
+  completed: boolean;
+  paths: Array<{ pathId: number; title: string; status: "completed" | "in_progress" | "not_started" }>;
+}
+
 const ACCENTS = [
   "border-blue-500/25 bg-blue-500/10 text-blue-200",
   "border-violet-500/25 bg-violet-500/10 text-violet-200",
@@ -74,7 +82,7 @@ function ProficiencyRing({ percent, size = 36 }: { percent: number | null; size?
 
 export default function SyllabusClient({ subjects }: { subjects: SyllabusSubject[] }) {
   const router = useRouter();
-  const { user, userData, effectivePlan, getIdToken, loading: authLoading } = useAuth();
+  const { user, userData, effectivePlan, getIdToken, loading: authLoading, platformConfig } = useAuth();
 
   // ── Login required — no guest view for this page ─────────────────────
   useEffect(() => {
@@ -88,9 +96,12 @@ export default function SyllabusClient({ subjects }: { subjects: SyllabusSubject
   const [marked, setMarked] = useState<Record<number, boolean>>({});
   const [stats, setStats] = useState<Record<number, { correct: number; total: number }>>({});
   const [pendingId, setPendingId] = useState<number | null>(null);
+  const [learningPathChapters, setLearningPathChapters] = useState<Record<number, LearningPathChapter>>({});
+  const [learningPathsError, setLearningPathsError] = useState(false);
 
   const canProficiency = !!user && canAccessPlan(effectivePlan as PlanType, "plus");
   const canChecklist = !!user && !canProficiency;
+  const learningPathsEnabled = canProficiency && platformConfig?.features?.learning_paths === true;
   const myBranch = userData?.profile?.branch?.trim().toUpperCase() || null;
   const myBranchLabel = myBranch ? BRANCHES.find((b) => b.id === myBranch)?.name || myBranch : null;
 
@@ -121,6 +132,37 @@ export default function SyllabusClient({ subjects }: { subjects: SyllabusSubject
     })();
     return () => { cancelled = true; };
   }, [user]);
+
+  useEffect(() => {
+    if (!user || !learningPathsEnabled || !myBranch) {
+      setLearningPathChapters({});
+      setLearningPathsError(false);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const token = await user.getIdToken();
+        if (!token) throw new Error("Authentication required");
+        const res = await fetch(`/api/learning-paths?branch=${encodeURIComponent(myBranch)}`, {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: "no-store",
+        });
+        if (!res.ok) throw new Error("Learning paths are unavailable");
+        const data = await res.json();
+        if (cancelled) return;
+        const byChapter: Record<number, LearningPathChapter> = {};
+        for (const subject of data.subjects ?? []) {
+          for (const chapter of subject.chapters ?? []) byChapter[chapter.chapterId] = chapter;
+        }
+        setLearningPathChapters(byChapter);
+        setLearningPathsError(false);
+      } catch {
+        if (!cancelled) setLearningPathsError(true);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [user?.uid, myBranch, learningPathsEnabled]);
 
   const toggleChapter = async (chapterId: number) => {
     if (!user) return;
@@ -277,6 +319,10 @@ export default function SyllabusClient({ subjects }: { subjects: SyllabusSubject
                               const topics = chapter.topics || [];
                               const hasTopics = topics.length > 0;
                               const chapterOpen = openChapterId === chapter.id;
+                              const learningChapter = learningPathChapters[chapter.id];
+                              const chapterPaths = learningChapter?.paths ?? [];
+                              const hasLearningPath = learningPathsEnabled && chapterPaths.length > 0;
+                              const nextLearningPath = chapterPaths.find((path) => path.status !== "completed") ?? chapterPaths[0];
 
                               return (
                                 <div key={chapter.id}>
@@ -303,16 +349,26 @@ export default function SyllabusClient({ subjects }: { subjects: SyllabusSubject
                                         {canProficiency && st && st.total > 0 && (
                                           <p className="text-[11px] text-slate-600">{st.correct}/{st.total} correct across your tests</p>
                                         )}
-                                        {hasTopics && (
+                                        {hasLearningPath ? (
+                                          <p className="text-[11px] text-slate-600">
+                                            {learningChapter.topicsCompleted} of {learningChapter.topicsTotal} topics completed
+                                          </p>
+                                        ) : hasTopics ? (
                                           <p className="text-[11px] text-slate-600">{topics.length} topic{topics.length === 1 ? "" : "s"}</p>
-                                        )}
+                                        ) : null}
                                       </div>
                                     </button>
 
-                                    <div className="flex-shrink-0">
+                                    <div className="flex flex-shrink-0 items-center gap-2">
+                                      {learningPathsEnabled && hasLearningPath && nextLearningPath && (
+                                        <Link href={`/learning-paths/${nextLearningPath.pathId}`} className="text-xs text-electric font-semibold hover:text-white whitespace-nowrap">
+                                          Open learning path
+                                        </Link>
+                                      )}
                                       {canProficiency ? (
                                         <ProficiencyRing percent={pct} />
-                                      ) : canChecklist ? (
+                                      ) : null}
+                                      {(canChecklist || (learningPathsEnabled && !hasLearningPath)) ? (
                                         <button
                                           onClick={() => toggleChapter(chapter.id)}
                                           disabled={pendingId === chapter.id}
@@ -325,11 +381,25 @@ export default function SyllabusClient({ subjects }: { subjects: SyllabusSubject
                                         >
                                           <Check className="w-4 h-4" />
                                         </button>
-                                      ) : (
+                                      ) : !canProficiency && !learningPathsEnabled ? (
                                         <Lock className="w-4 h-4 text-slate-600" />
-                                      )}
+                                      ) : null}
                                     </div>
                                   </div>
+
+                                  {learningPathsEnabled && hasLearningPath && (
+                                    <div className="pl-5 pb-2.5 space-y-1.5">
+                                      {chapterPaths.map((path) => (
+                                        <Link key={path.pathId} href={`/learning-paths/${path.pathId}`} className="flex items-center justify-between gap-3 rounded-lg px-2 py-1.5 text-xs hover:bg-navy-800/60">
+                                          <span className="min-w-0 truncate text-slate-300">{path.title}</span>
+                                          <span className="shrink-0 text-slate-500 capitalize">{path.status.replace("_", " ")}</span>
+                                        </Link>
+                                      ))}
+                                      {learningChapter.completed && (
+                                        <span className="inline-flex rounded-full border border-navy-700 px-2 py-0.5 text-[10px] text-slate-300">Completed</span>
+                                      )}
+                                    </div>
+                                  )}
 
                                   {hasTopics && (
                                     <AnimatePresence initial={false}>
@@ -376,6 +446,11 @@ export default function SyllabusClient({ subjects }: { subjects: SyllabusSubject
 
         {/* Info cards at the bottom */}
         <div className="mt-8 space-y-3">
+          {learningPathsEnabled && learningPathsError && (
+            <div className="rounded-xl border border-navy-700 bg-navy-900/60 px-4 py-3 text-xs text-slate-400">
+              Learning path progress could not be loaded. Refresh the page to retry.
+            </div>
+          )}
           <div className="rounded-xl border border-blue-500/20 bg-blue-500/10 px-4 py-3 text-xs leading-relaxed text-blue-100">
             This is the latest syllabus available according to the official website. The new syllabus for ECET 2027 will be updated here once it is released. If you have any doubts about the syllabus, please check the official AP ECET syllabus page:{" "}
             <a

@@ -8,6 +8,7 @@ import DashboardLayout from "@/components/layout/DashboardLayout";
 import { useAuth } from "@/hooks/useAuth";
 import { PLAN_LABELS, type Test } from "@/types";
 import { Suspense } from 'react'
+import PlusTestsView from "@/app/tests/PlusTestsView";
 
 const TEST_TYPES: { value: string; label: string }[] = [
   { value: "all",           label: "All Types" },
@@ -38,9 +39,15 @@ const TYPE_COLORS: Record<string, string> = {
 export default function TestsPage() {
   return (
     <Suspense fallback={null}>
-      <FreeTestContent />  {/* component with useSearchParams() moves here */}
+      <TestsContent />
     </Suspense>
   )
+}
+
+function TestsContent() {
+  const { effectivePlan, platformConfig } = useAuth();
+  if (effectivePlan === "plus" && platformConfig?.features?.learning_paths === true) return <PlusTestsView />;
+  return <FreeTestContent />;
 }
 
 function FreeTestContent() {

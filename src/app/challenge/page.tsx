@@ -14,6 +14,7 @@ import { db as rtdb } from "@/lib/firebase";
 import { ref, onValue } from "firebase/database";
 import toast from "react-hot-toast";
 import { createPortal } from "react-dom";
+import PlusRouteRedirect from "@/components/PlusRouteRedirect";
 
 // ── Kodama Avatar ─────────────────────────────────────────────────────────────
 const KODAMA_AVATARS = [
@@ -63,6 +64,10 @@ function needsMyResponse(ch: any, uid: string): boolean {
 }
 
 export default function ChallengePage() {
+  return <PlusRouteRedirect><ChallengeContent /></PlusRouteRedirect>;
+}
+
+function ChallengeContent() {
   const router = useRouter();
   const { user, userData, effectivePlan, getIdToken } = useAuth();
   const uid = user?.uid;

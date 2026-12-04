@@ -21,7 +21,7 @@ const ALL_PLANS = [
   {
     id: "plus" as PlanType, name: "Plus", price: 149, duration: "One-time payment. Lifetime access.",
     color: "from-blue-700 to-blue-600", popular: true, war: false,
-    tagline: "For daily study: full tests, solutions and a guided study path.",
+    tagline: "For daily study: guided learning paths, full tests and solutions.",
   },
   {
     id: "pro" as PlanType, name: "Pro", price: 249, duration: "1 Year",

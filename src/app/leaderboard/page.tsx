@@ -5,10 +5,15 @@ import { Trophy, Crown, Medal, Search } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import { useAuth } from "@/hooks/useAuth";
 import { BRANCHES, ICON_LIST, type Branch, type LeaderboardEntry } from "@/types";
+import PlusRouteRedirect from "@/components/PlusRouteRedirect";
 
 type Tab = "daily" | "weekly" | "allTime";
 
 export default function LeaderboardPage() {
+  return <PlusRouteRedirect><LeaderboardContent /></PlusRouteRedirect>;
+}
+
+function LeaderboardContent() {
   const { user, userData, effectivePlan } = useAuth();
   const [tab, setTab] = useState<Tab>("daily");
   const [branchFilter, setBranchFilter] = useState<Branch | "all">("all");

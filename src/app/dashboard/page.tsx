@@ -9,6 +9,7 @@ import {
   Gift, Star, AlertTriangle, BookMarked, Sparkles,
 } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
+import PlusDashboard from "@/app/dashboard/PlusDashboard";
 import { useAuth } from "@/hooks/useAuth";
 import { getPlatformConfig } from "@/lib/platform-config";
 import { PLAN_LABELS, getPlanTier, getEffectiveStreak, type Test, type PlatformConfig, type PlanType } from "@/types";
@@ -39,6 +40,13 @@ const TYPE_COLORS: Record<string, string> = {
 };
 
 export default function DashboardPage() {
+  const { effectivePlan, platformConfig, loading } = useAuth();
+  if (loading || !platformConfig) return <div className="min-h-screen bg-navy-950 bg-grid" />;
+  if ((effectivePlan === "plus" || effectivePlan === "pro") && platformConfig.features.learning_paths === true) return <PlusDashboard />;
+  return <LegacyDashboardPage />;
+}
+
+function LegacyDashboardPage() {
   const { user, userData, effectivePlan } = useAuth();
   const router = useRouter();
   const [config, setConfig]             = useState<PlatformConfig | null>(null);

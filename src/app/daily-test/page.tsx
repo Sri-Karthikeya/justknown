@@ -10,8 +10,13 @@ import { useAuth } from "@/hooks/useAuth";
 import { format, subDays } from "date-fns";
 import type { Test } from "@/types";
 import { getEffectivePlan, getPlanTier, getEffectiveStreak } from "@/types";
+import PlusRouteRedirect from "@/components/PlusRouteRedirect";
 
 export default function DailyTestPage() {
+  return <PlusRouteRedirect><DailyTestContent /></PlusRouteRedirect>;
+}
+
+function DailyTestContent() {
   const { userData, getIdToken } = useAuth();
   const [dailyTest, setDailyTest] = useState<Test | null>(null);
   const [loading, setLoading] = useState(true);
