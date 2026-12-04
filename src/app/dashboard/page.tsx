@@ -304,7 +304,7 @@ function LegacyDashboardPage() {
 
       {!trialEntitlement?.trial.active && !trialBannerDismissed && config?.trial?.enabled === true &&
         (trialEntitlement?.trialEligibility === "eligible" || trialEntitlement?.trialEligibility === "needs_email_verification") && (
-          <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} className="glass rounded-2xl p-4 mb-5 border border-violet-500/25 bg-violet-500/5 flex flex-wrap items-center justify-between gap-3">
+          <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} className="glass rounded-2xl p-4 mb-5 border border-violet-500/25 bg-purple-400/10 flex flex-wrap items-center justify-between gap-3">
             <div>
               <p className="font-semibold text-white">{trialEntitlement.trialEligibility === "eligible" ? "Try Plus free for 2 days" : "Verify your email to unlock your free Plus trial"}</p>
               <p className="text-slate-400 text-xs mt-1">No payment is needed to start the trial.</p>
